@@ -1,0 +1,72 @@
+id = "ebadshelby/status-window"
+name = "Status Window"
+version = "0.1.0"
+plugin_api = 36
+author = "ebadshelby"
+description = "Manhwa-style RPG Status Window with Daily Quests, Quick Habits, and Alert Banners."
+license = "MIT"
+
+[[setting]]
+key = "player_name"
+type = "string"
+default = "Player"
+label_key = "settings.player_name.label"
+description_key = "settings.player_name.desc"
+
+[[setting]]
+key = "theme"
+type = "select"
+default = "manhwa_cyan"
+options = [
+  { value = "manhwa_cyan", label_key = "settings.theme.manhwa_cyan" },
+  { value = "noctalia", label_key = "settings.theme.noctalia" }
+]
+label_key = "settings.theme.label"
+description_key = "settings.theme.desc"
+
+[[setting]]
+key = "penalty_enabled"
+type = "bool"
+default = true
+label_key = "settings.penalty_enabled.label"
+description_key = "settings.penalty_enabled.desc"
+
+[[setting]]
+key = "show_banners"
+type = "bool"
+default = true
+label_key = "settings.show_banners.label"
+description_key = "settings.show_banners.desc"
+
+[[service]]
+id = "engine"
+entry = "service.luau"
+
+[[widget]]
+id = "bar"
+entry = "widget.luau"
+
+[[panel]]
+id = "panel"
+entry = "panel.luau"
+width = 480
+height = 600
+
+[[panel]]
+id = "settings"
+entry = "settings.luau"
+width = 480
+height = 580
+
+[[layer]]
+id = "banner"
+entry = "banner.luau"
+layer = "overlay"
+anchors = ["top"]
+width = 480
+height = 128
+margins = { top = 36 }
+keyboard = "none"
+click_through = true
+output = "focused"
+visible = false
