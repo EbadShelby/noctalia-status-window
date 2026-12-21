@@ -8,6 +8,9 @@ local Storage = require("./lib/storage.luau")
 local Theme = require("./lib/theme.luau")
 
 local formSeq = 1
+local playerNameSeq = 1
+local playerNameDraft = ""
+local playerNameMsg = ""
 local editingKey = nil
 local codeDraft = ""
 local nameDraft = ""
@@ -15,6 +18,24 @@ local statusMsg = ""
 local statusIsErr = false
 
 local render -- forward declaration
+
+local function savePlayerName(raw)
+    local trimmed = string.gsub(tostring(raw or playerNameDraft or ""), "^%s*(.-)%s*$", "%1")
+    if trimmed == "" then
+        playerNameMsg = "Name cannot be empty."
+        render()
+        return
+    end
+    Storage.mutate(function(s)
+        s.playerName = trimmed
+        s.customNameSet = true
+        return {}
+    end)
+    playerNameDraft = trimmed
+    playerNameMsg = "Saved as " .. trimmed
+    playerNameSeq = playerNameSeq + 1
+    render()
+end
 
 local function clearEditor()
     editingKey = nil
@@ -180,7 +201,45 @@ render = function()
 
     local currentView = (state.statsView == "radar") and "radar" or "bars"
 
+    local nameCardChildren = {
+        ui.label({ text = "PLAYER NAME", fontSize = 12, fontWeight = "bold", color = t.accent }),
+        ui.row({ gap = 8, align = "center" }, {
+            Theme.input(t, {
+                key = "settings_player_name_" .. tostring(playerNameSeq),
+                value = state.playerName or "Player",
+                placeholder = "Enter player name...",
+                flexGrow = 1,
+                onChange = function(v) playerNameDraft = v end,
+                onSubmit = function(v) savePlayerName(v) end,
+            }),
+            Theme.button(t, {
+                text = "Save",
+                variant = "primary",
+                width = 68,
+                onClick = function() savePlayerName(playerNameDraft) end,
+            }),
+        }),
+    }
+    if playerNameMsg ~= "" then
+        table.insert(nameCardChildren, ui.label({
+            text = playerNameMsg,
+            fontSize = 11,
+            fontWeight = "bold",
+            color = (playerNameMsg == "Name cannot be empty.") and t.danger or t.success,
+        }))
+    end
+
     local scrollChildren = {
+        -- Player Name Card
+        ui.column({
+            fill = t.cardFillStrong,
+            border = t.cardBorder,
+            borderWidth = 1,
+            radius = t.cardRadius,
+            padding = 12,
+            gap = 8,
+        }, nameCardChildren),
+
         -- Stats View Mode Switcher (Bars vs Radar Web)
         ui.column({
             fill = t.cardFillStrong,
@@ -260,7 +319,7 @@ render = function()
     }, formChildren))
 
     table.insert(scrollChildren, ui.label({
-        text = "Theme, Player Name & Penalties: Middle-click 'Status Window' on bar.",
+        text = "Theme, Penalties & Alert Banners: Middle-click 'Status Window' on bar.",
         fontSize = 10,
         color = t.muted,
     }))
@@ -289,6 +348,10 @@ noctalia.state.watch("rev", function()
 end)
 
 function onOpen()
+    local st = Storage.load()
+    playerNameDraft = st.playerName or "Player"
+    playerNameMsg = ""
+    playerNameSeq = playerNameSeq + 1
     statusMsg = ""
     render()
 end

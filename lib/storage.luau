@@ -20,9 +20,9 @@ function Storage.load()
     end
     local state, migrated = Rpg.ensureSchema(parsed)
 
-    -- Always sync player name from Plugin Settings when configured
+    -- Seed from Plugin Settings only if user hasn't set a custom name in Settings Panel
     local cfgName = noctalia.getConfig("player_name")
-    if cfgName and cfgName ~= "" then
+    if not state.customNameSet and cfgName and cfgName ~= "" and cfgName ~= "Player" then
         state.playerName = cfgName
     end
 

@@ -310,21 +310,71 @@ function Rpg.grantReward(state, xpAmount, statKey, directStatPoints)
     return events
 end
 
+-- Exact mathematical inverse of grantReward: cleanly subtracts XP, rolls back level-ups,
+-- and subtracts stat XP / stat points down to the baseline (Level 1, Stat 1).
+function Rpg.revokeReward(state, xpAmount, statKey, directStatPoints)
+    local lostXp = math.max(0, math.floor(xpAmount or 0))
+
+    -- Roll back stat growth
+    if statKey and state.stats[statKey] ~= nil then
+        if directStatPoints and directStatPoints > 0 then
+            state.stats[statKey] = math.max(1, (state.stats[statKey] or 1) - directStatPoints)
+        elseif lostXp > 0 then
+            state.statProgress[statKey] = (state.statProgress[statKey] or 0) - lostXp
+            while state.statProgress[statKey] < 0 and (state.stats[statKey] or 1) > 1 do
+                state.stats[statKey] = state.stats[statKey] - 1
+                state.statProgress[statKey] = state.statProgress[statKey] + 30
+            end
+            if state.statProgress[statKey] < 0 then
+                state.statProgress[statKey] = 0
+            end
+        end
+    end
+
+    -- Roll back overall player XP & level
+    state.totalXp = math.max(0, (state.totalXp or 0) - lostXp)
+    state.xp = (state.xp or 0) - lostXp
+    while state.xp < 0 and (state.level or 1) > 1 do
+        state.level = state.level - 1
+        state.xp = state.xp + Rpg.xpNeeded(state.level)
+    end
+    if state.xp < 0 then
+        state.xp = 0
+    end
+end
+
 function Rpg.toggleDailyQuest(state, questId)
     local events = {}
     for _, q in ipairs(state.dailyQuests) do
         if q.id == questId then
             if q.done then
-                -- Allow unchecking if misclicked (no XP farming: don't re-grant if unchecked)
+                -- Unchecking cleanly subtracts the previously granted XP, stat progress,
+                -- and the Daily Clear Bonus if this was part of a cleared daily set.
                 q.done = false
+                if state.dailyBonusClaimed then
+                    state.dailyBonusClaimed = false
+                    local bStat = state.dailyBonusStat or (Rpg.hasStat(state, "DIS") and "DIS" or Rpg.firstStatKey(state))
+                    Rpg.revokeReward(state, Rpg.DAILY_CLEAR_BONUS_XP, bStat, 1)
+                    state.dailyBonusStat = nil
+                end
+                if q.claimedToday ~= false then
+                    local revXp = q.awardedXp or Rpg.xpForDifficulty(q.rank)
+                    local revStat = q.awardedStat or q.stat
+                    Rpg.revokeReward(state, revXp, revStat)
+                end
+                q.claimedToday = false
+                q.awardedXp = nil
+                q.awardedStat = nil
                 return events
             end
+
             q.done = true
-            if not q.claimedToday then
-                q.claimedToday = true
-                local evs = Rpg.grantReward(state, Rpg.xpForDifficulty(q.rank), q.stat)
-                for _, e in ipairs(evs) do table.insert(events, e) end
-            end
+            local xpGain = Rpg.xpForDifficulty(q.rank)
+            q.claimedToday = true
+            q.awardedXp = xpGain
+            q.awardedStat = q.stat
+            local evs = Rpg.grantReward(state, xpGain, q.stat)
+            for _, e in ipairs(evs) do table.insert(events, e) end
 
             -- Check if all Daily Quests are now complete
             local done, total = Rpg.dailyProgress(state)
@@ -332,6 +382,7 @@ function Rpg.toggleDailyQuest(state, questId)
                 state.dailyBonusClaimed = true
                 state.fatigued = false
                 local bonusStat = Rpg.hasStat(state, "DIS") and "DIS" or Rpg.firstStatKey(state)
+                state.dailyBonusStat = bonusStat
                 local bonusEvs = Rpg.grantReward(state, Rpg.DAILY_CLEAR_BONUS_XP, bonusStat, 1)
                 table.insert(events, {
                     kind = "daily_clear",
@@ -358,6 +409,21 @@ function Rpg.triggerHabit(state, habitId)
         end
     end
     return events
+end
+
+function Rpg.undoHabit(state, habitId)
+    for _, h in ipairs(state.habits) do
+        if h.id == habitId then
+            if (h.todayCount or 0) <= 0 then
+                return false
+            end
+            h.todayCount = h.todayCount - 1
+            h.totalCount = math.max(0, (h.totalCount or 0) - 1)
+            Rpg.revokeReward(state, Rpg.xpForDifficulty(h.rank), h.stat)
+            return true
+        end
+    end
+    return false
 end
 
 function Rpg.addDailyQuest(state, title, statKey, rank)
@@ -535,11 +601,14 @@ function Rpg.checkDailyReset(state)
     for _, q in ipairs(state.dailyQuests) do
         q.done = false
         q.claimedToday = false
+        q.awardedXp = nil
+        q.awardedStat = nil
     end
     for _, h in ipairs(state.habits) do
         h.todayCount = 0
     end
     state.dailyBonusClaimed = false
+    state.dailyBonusStat = nil
     state.lastResetDate = today
 
     return true, events

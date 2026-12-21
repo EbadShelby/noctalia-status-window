@@ -315,14 +315,7 @@ local function buildStatusTab(state, t)
         }),
 
         -- Attributes header
-        ui.row({ justify = "space_between", align = "center", paddingH = 2 }, {
-            ui.label({ text = "ATTRIBUTES", fontSize = 12, fontWeight = "bold", color = t.accent }),
-            ui.label({
-                text = "+1 stat every 30 task XP",
-                fontSize = 11,
-                color = t.muted,
-            }),
-        }),
+        ui.label({ text = "ATTRIBUTES", fontSize = 12, fontWeight = "bold", color = t.accent }),
     }
 
     for _, row in ipairs(statRows) do
@@ -489,6 +482,51 @@ local function buildHabitsTab(state, t)
         table.insert(nodes, ui.label({ text = "No Quick Habits yet. Create one below!", fontSize = 12, color = t.muted }))
     else
         for _, h in ipairs(state.habits) do
+            local habitActions = {}
+            if (h.todayCount or 0) > 0 then
+                table.insert(habitActions, Theme.button(t, {
+                    text = "-1",
+                    variant = "default",
+                    width = 34,
+                    compact = true,
+                    tooltip = "Undo 1x " .. h.title,
+                    onClick = function()
+                        Storage.mutate(function(s)
+                            Rpg.undoHabit(s, h.id)
+                            return {}
+                        end)
+                        render()
+                    end,
+                }))
+            end
+            table.insert(habitActions, Theme.button(t, {
+                text = "+1",
+                variant = "primary",
+                width = 38,
+                compact = true,
+                tooltip = "Log " .. h.title,
+                onClick = function()
+                    Storage.mutate(function(s)
+                        return Rpg.triggerHabit(s, h.id)
+                    end)
+                    render()
+                end,
+            }))
+            table.insert(habitActions, Theme.button(t, {
+                text = "✕",
+                variant = "danger",
+                width = 30,
+                compact = true,
+                tooltip = "Remove Habit",
+                onClick = function()
+                    Storage.mutate(function(s)
+                        Rpg.removeHabit(s, h.id)
+                        return {}
+                    end)
+                    render()
+                end,
+            }))
+
             table.insert(nodes, ui.row({
                 fill = t.cardFill,
                 border = t.cardBorder,
@@ -496,7 +534,7 @@ local function buildHabitsTab(state, t)
                 radius = t.cardRadius,
                 paddingH = 10,
                 paddingV = 8,
-                gap = 8,
+                gap = 6,
                 align = "center",
                 justify = "space_between",
             }, {
@@ -511,33 +549,7 @@ local function buildHabitsTab(state, t)
                         }),
                     }),
                 }),
-                Theme.button(t, {
-                    text = "+1",
-                    variant = "primary",
-                    width = 40,
-                    compact = true,
-                    tooltip = "Log " .. h.title,
-                    onClick = function()
-                        Storage.mutate(function(s)
-                            return Rpg.triggerHabit(s, h.id)
-                        end)
-                        render()
-                    end,
-                }),
-                Theme.button(t, {
-                    text = "✕",
-                    variant = "danger",
-                    width = 30,
-                    compact = true,
-                    tooltip = "Remove Habit",
-                    onClick = function()
-                        Storage.mutate(function(s)
-                            Rpg.removeHabit(s, h.id)
-                            return {}
-                        end)
-                        render()
-                    end,
-                }),
+                ui.row({ gap = 5, align = "center" }, habitActions),
             }))
         end
     end
