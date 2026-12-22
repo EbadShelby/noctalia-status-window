@@ -30,10 +30,14 @@ local function refreshFromSummary(summary)
         }))
     end
 
+    local dDone = summary.dailyDone or 0
+    local dTotal = summary.dailyTotal or 0
+    local dailyVal = (dTotal > 0 and dDone == dTotal) and "Quest Cleared!" or (tostring(dDone) .. " / " .. tostring(dTotal))
+
     local rows = {
         { key = "Player", value = tostring(summary.playerName or "Player") .. " (" .. tostring(summary.rank or "E") .. "-Rank)" },
         { key = "Level",  value = "LV. " .. tostring(summary.level or 1) .. " (" .. tostring(summary.xp or 0) .. " / " .. tostring(summary.xpNeeded or 100) .. " XP)" },
-        { key = "Daily",  value = tostring(summary.dailyDone or 0) .. " / " .. tostring(summary.dailyTotal or 0) },
+        { key = "Daily",  value = dailyVal },
     }
     if (summary.todayXp or 0) > 0 then
         table.insert(rows, { key = "Today", value = "+" .. tostring(summary.todayXp) .. " XP" })

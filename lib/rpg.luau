@@ -33,9 +33,9 @@ Rpg.DIFFICULTY_XP = {
     C   = 35,
     B   = 60,
     A   = 100,
-    S   = 160,
-    SS  = 250,
-    SSS = 400,
+    S   = 150,
+    SS  = 200,
+    SSS = 300,
 }
 
 Rpg.VALID_THEMES = {
@@ -95,9 +95,9 @@ end
 
 function Rpg.inferDifficultyFromXp(xp)
     local n = tonumber(xp) or 20
-    if n >= 325 then return "SSS" end
-    if n >= 205 then return "SS" end
-    if n >= 130 then return "S" end
+    if n >= 250 then return "SSS" end
+    if n >= 175 then return "SS" end
+    if n >= 125 then return "S" end
     if n >= 80  then return "A" end
     if n >= 48  then return "B" end
     if n >= 28  then return "C" end

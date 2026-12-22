@@ -435,6 +435,21 @@ local function buildStatusTab(state, t)
         xpFooterLeft = xpFooterLeft .. "  •  Today +" .. tostring(todayXp)
     end
 
+    local statusRightText, statusRightColor
+    if state.fatigued then
+        statusRightText = "[STATUS: FATIGUED]"
+        statusRightColor = t.danger
+    elseif total > 0 and done == total then
+        statusRightText = "Quest Cleared!"
+        statusRightColor = t.gold
+    elseif total == 0 and #(state.dailyQuests or {}) > 0 then
+        statusRightText = "Rest Day"
+        statusRightColor = t.muted
+    else
+        statusRightText = "Daily Quest: " .. tostring(done) .. "/" .. tostring(total)
+        statusRightColor = t.success
+    end
+
     local statusChildren = {
         ui.column({
             fill = t.cardFillStrong,
@@ -489,10 +504,10 @@ local function buildStatusTab(state, t)
                     color = t.muted,
                 }),
                 ui.label({
-                    text = state.fatigued and "[STATUS: FATIGUED]" or ("Daily: " .. tostring(done) .. "/" .. tostring(total)),
+                    text = statusRightText,
                     fontSize = 11,
                     fontWeight = "bold",
-                    color = state.fatigued and t.danger or t.success,
+                    color = statusRightColor,
                 }),
             }),
         }),
@@ -1149,7 +1164,7 @@ end
 local function buildHabitsTab(state, t)
     local nodes = {
         ui.label({
-            text = "[ QUICK HABITS ]",
+            text = "[ HABITS ]",
             fontSize = 12,
             fontWeight = "bold",
             color = t.accent,
@@ -1157,7 +1172,7 @@ local function buildHabitsTab(state, t)
     }
 
     if #state.habits == 0 then
-        table.insert(nodes, ui.label({ text = "No Quick Habits yet. Create one below!", fontSize = 12, color = t.muted }))
+        table.insert(nodes, ui.label({ text = "No Habits yet. Create one below!", fontSize = 12, color = t.muted }))
     else
         local habitListNodes = {
             dropSlot("hb", 1, "habit", Rpg.reorderHabit),
@@ -1310,7 +1325,7 @@ local function buildHabitsTab(state, t)
     if habitFormOpen or editingHabitId then
         local formButtons = {
             Theme.button(t, {
-                text = editingHabitId and "Save Changes" or "Add Quick Habit",
+                text = editingHabitId and "Save Changes" or "Add Habit",
                 variant = "primary",
                 flexGrow = 1,
                 onClick = submitHabitForm,
@@ -1335,7 +1350,7 @@ local function buildHabitsTab(state, t)
             gap = 8,
         }, {
             ui.label({
-                text = editingHabitId and "EDIT QUICK HABIT" or "+ NEW QUICK HABIT",
+                text = editingHabitId and "EDIT HABIT" or "+ NEW HABIT",
                 fontSize = 12,
                 fontWeight = "bold",
                 color = t.accent,
@@ -1377,7 +1392,7 @@ local function buildHabitsTab(state, t)
         }, {
             ui.glyph({ name = "plus", size = 14, color = t.accent }),
             ui.label({
-                text = "Add a new quick habit...",
+                text = "Add a new habit...",
                 fontSize = 12,
                 color = t.muted,
             }),

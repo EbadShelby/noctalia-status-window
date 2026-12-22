@@ -8,7 +8,7 @@ A clean, manhwa-inspired RPG `[ STATUS ]` plugin for **Noctalia v5** (`plugin_ap
 - **2 Stats Display Views:**
   - **Bars View:** Clean progress bars showing exact `0/30` XP toward the next stat level.
   - **Radar View:** Pixel-sharp glowing anti-aliased N-gon spider chart with smooth log-balanced scaling (so a dominant stat never flattens the rest of the web) and a dashed weekly-growth ghost outline.
-- **8-Tier Rank System (`E` → `SSS`):** Color-coded player ranks and fixed-XP task difficulty tiers (`E = 10`, `D = 20`, `C = 35`, `B = 60`, `A = 100`, `S = 160`, `SS = 250`, `SSS = 400`).
+- **8-Tier Rank System (`E` → `SSS`):** Color-coded player ranks and fixed-XP task difficulty tiers (`E = 10`, `D = 20`, `C = 35`, `B = 60`, `A = 100`, `S = 150`, `SS = 200`, `SSS = 300`).
 - **Quests & Quick Habits (Multi-Stat, Drag-to-Reorder, & Exact Undo):**
   - **Daily Quests:** Optional active-day schedule (`Every Day`, `Weekdays`, `Weekends`, or custom `M–S`), midnight auto-reset, Daily Clear Bonus, and optional `[FATIGUED]` penalty (rest days never penalize you).
   - **One-Off Quests:** Non-repeating tasks with safe undo and automatic midnight cleanup of completed items.
