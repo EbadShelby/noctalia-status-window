@@ -160,6 +160,10 @@ function Rpg.defaultState()
         seq = 100,
         playerName = "Player",
         customNameSet = false,
+        avatarPath = "",
+        avatarRawPath = "",
+        avatarOrigPath = "",
+        avatarShape = "square",
         theme = "manhwa_cyan",
         statsView = "bars",
         barDisplay = "text",
@@ -237,6 +241,22 @@ function Rpg.ensureSchema(state)
         end
     end
 
+    if type(state.avatarPath) ~= "string" then
+        state.avatarPath = ""
+        migrated = true
+    end
+    if type(state.avatarRawPath) ~= "string" then
+        state.avatarRawPath = ""
+        migrated = true
+    end
+    if type(state.avatarOrigPath) ~= "string" then
+        state.avatarOrigPath = ""
+        migrated = true
+    end
+    if state.avatarShape ~= "square" and state.avatarShape ~= "circle" then
+        state.avatarShape = "square"
+        migrated = true
+    end
     if not Rpg.VALID_THEMES[state.theme] then
         state.theme = "manhwa_cyan"
         migrated = true

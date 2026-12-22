@@ -378,15 +378,29 @@ local function buildStatusTab(state, t)
             padding = 12,
             gap = 8,
         }, {
-            ui.row({ justify = "space_between", align = "center" }, {
-                ui.column({ gap = 4, align = "start" }, {
-                    ui.label({
-                        text = state.playerName or "Player",
-                        fontSize = 18,
-                        fontWeight = "bold",
-                        color = t.textBright,
+            ui.row({ justify = "space_between", align = "center", gap = 10 }, {
+                ui.row({ gap = 10, align = "center", flexGrow = 1 }, {
+                    Theme.avatar(t, {
+                        key = "status_avatar",
+                        avatarPath = state.avatarPath,
+                        shape = state.avatarShape,
+                        playerName = state.playerName,
+                        rank = rank,
+                        size = 48,
+                        tooltip = "Click to customize profile & picture",
+                        onClick = function()
+                            noctalia.togglePanel("ebadshelby/status-window:settings")
+                        end,
                     }),
-                    Theme.rankPill(t, rank, rank .. "-RANK", false),
+                    ui.column({ gap = 4, align = "start", flexGrow = 1 }, {
+                        ui.label({
+                            text = state.playerName or "Player",
+                            fontSize = 18,
+                            fontWeight = "bold",
+                            color = t.textBright,
+                        }),
+                        Theme.rankPill(t, rank, rank .. "-RANK", false),
+                    }),
                 }),
                 ui.label({
                     text = "LV. " .. tostring(state.level),

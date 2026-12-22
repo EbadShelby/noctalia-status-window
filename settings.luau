@@ -13,6 +13,7 @@ local formSeq = 1
 local playerNameSeq = 1
 local playerNameDraft = ""
 local playerNameMsg = ""
+local playerNameIsErr = false
 local editingKey = nil
 local codeDraft = ""
 local nameDraft = ""
@@ -33,6 +34,7 @@ local function savePlayerName(raw)
     local trimmed = string.gsub(tostring(raw or playerNameDraft or ""), "^%s*(.-)%s*$", "%1")
     if trimmed == "" then
         playerNameMsg = "Name cannot be empty."
+        playerNameIsErr = true
         render()
         return
     end
@@ -43,7 +45,45 @@ local function savePlayerName(raw)
     end)
     playerNameDraft = trimmed
     playerNameMsg = "Saved as " .. trimmed
+    playerNameIsErr = false
     playerNameSeq = playerNameSeq + 1
+    local av = noctalia.state.get("avatarStatus")
+    if type(av) ~= "table" or not av.busy then
+        noctalia.state.set("avatarStatus", { busy = false, msg = "" })
+    end
+    render()
+end
+
+local function resolveAccentHex(t)
+    if t and t.isManhwa then
+        return t.accent or "#56EEFF"
+    end
+    return noctalia.getColor("primary") or "#89B4FA"
+end
+
+local function requestAvatarPick(shape, accentHex)
+    playerNameMsg = ""
+    playerNameIsErr = false
+    noctalia.state.set("avatarReq", {
+        id = tostring(noctalia.nowMs()),
+        action = "pick",
+        shape = shape or "square",
+        accent = accentHex or "#56EEFF",
+    })
+    render()
+end
+
+local function requestAvatarCrop(sourcePath, shape, accentHex)
+    if not sourcePath or sourcePath == "" then return end
+    playerNameMsg = ""
+    playerNameIsErr = false
+    noctalia.state.set("avatarReq", {
+        id = tostring(noctalia.nowMs()),
+        action = "crop",
+        source = sourcePath,
+        shape = shape or "square",
+        accent = accentHex or "#56EEFF",
+    })
     render()
 end
 
@@ -108,33 +148,141 @@ local function buildGeneralTab(state, t)
     local currentBarDisplay = state.barDisplay or "text"
     local currentBarIcon = state.barIcon or "swords"
     local currentTheme = state.theme or "manhwa_cyan"
+    local currentShape = (state.avatarShape == "circle") and "circle" or "square"
+    local hasAvatar = type(state.avatarPath) == "string" and state.avatarPath ~= ""
+    local cropSource = (type(state.avatarOrigPath) == "string" and state.avatarOrigPath ~= "") and state.avatarOrigPath or (state.avatarRawPath or "")
+    local accentHex = resolveAccentHex(t)
+    local rank = Rpg.rankForLevel(state.level)
+    local avStatus = noctalia.state.get("avatarStatus")
+    local avatarBusy = type(avStatus) == "table" and avStatus.busy == true
 
-    -- Player Name Card
+    -- Unified Profile Card (Avatar preview + Player Name + Choose / Crop / Shape / Remove)
+    local avatarActionBtns = {
+        Theme.button(t, {
+            text = avatarBusy and "Working..." or (hasAvatar and "Change" or "Choose Picture"),
+            variant = "default",
+            compact = true,
+            disabled = avatarBusy,
+            flexGrow = 1,
+            onClick = function()
+                requestAvatarPick(currentShape, accentHex)
+            end,
+        }),
+    }
+    if hasAvatar and cropSource ~= "" then
+        table.insert(avatarActionBtns, Theme.button(t, {
+            text = "Crop",
+            variant = "default",
+            compact = true,
+            disabled = avatarBusy,
+            width = 54,
+            tooltip = "Re-crop current picture",
+            onClick = function()
+                requestAvatarCrop(cropSource, currentShape, accentHex)
+            end,
+        }))
+    end
+    table.insert(avatarActionBtns, Theme.button(t, {
+        text = (currentShape == "circle") and "Circle" or "Square",
+        variant = "default",
+        compact = true,
+        width = 62,
+        tooltip = "Switch between Square and Circle portrait",
+        onClick = function()
+            local nextShape = (currentShape == "circle") and "square" or "circle"
+            local rawPath = state.avatarRawPath or ""
+            Storage.mutate(function(s)
+                s.avatarShape = nextShape
+                return {}
+            end)
+            if rawPath ~= "" then
+                noctalia.state.set("avatarReq", {
+                    id = tostring(noctalia.nowMs()),
+                    action = "reshape",
+                    shape = nextShape,
+                    source = rawPath,
+                })
+            end
+            render()
+        end,
+    }))
+    if hasAvatar then
+        table.insert(avatarActionBtns, Theme.button(t, {
+            text = "X",
+            fontSize = 11,
+            variant = "danger",
+            width = 28,
+            height = 28,
+            compact = true,
+            tooltip = "Remove custom picture",
+            onClick = function()
+                Storage.mutate(function(s)
+                    s.avatarPath = ""
+                    s.avatarRawPath = ""
+                    s.avatarOrigPath = ""
+                    return {}
+                end)
+                noctalia.state.set("avatarStatus", { busy = false, msg = "Picture removed" })
+                noctalia.state.set("avatarReq", {
+                    id = tostring(noctalia.nowMs()),
+                    action = "clear",
+                })
+                render()
+            end,
+        }))
+    end
+
+    local profileFeedback = playerNameMsg
+    local profileFeedbackErr = playerNameIsErr
+    if type(avStatus) == "table" and type(avStatus.msg) == "string" and avStatus.msg ~= "" then
+        profileFeedback = avStatus.msg
+        profileFeedbackErr = avStatus.isErr == true
+    end
+
     local nameCardChildren = {
-        ui.label({ text = "PLAYER NAME", fontSize = 11, fontWeight = "bold", color = t.accent }),
-        ui.row({ gap = 8, align = "center" }, {
-            Theme.input(t, {
-                key = "settings_player_name_" .. tostring(playerNameSeq),
-                value = state.playerName or "Player",
-                placeholder = "Enter player name...",
-                flexGrow = 1,
-                onChange = function(v) playerNameDraft = v end,
-                onSubmit = function(v) savePlayerName(v) end,
+        ui.label({ text = "PROFILE", fontSize = 11, fontWeight = "bold", color = t.accent }),
+        ui.row({ gap = 10, align = "center" }, {
+            Theme.avatar(t, {
+                key = "settings_avatar",
+                avatarPath = state.avatarPath,
+                shape = currentShape,
+                playerName = state.playerName,
+                rank = rank,
+                size = 56,
+                tooltip = "Click to choose profile picture",
+                onClick = function()
+                    if not avatarBusy then
+                        requestAvatarPick(currentShape, accentHex)
+                    end
+                end,
             }),
-            Theme.button(t, {
-                text = "Save",
-                variant = "primary",
-                width = 64,
-                onClick = function() savePlayerName(playerNameDraft) end,
+            ui.column({ flexGrow = 1, gap = 6 }, {
+                ui.row({ gap = 6, align = "center" }, {
+                    Theme.input(t, {
+                        key = "settings_player_name_" .. tostring(playerNameSeq),
+                        value = state.playerName or "Player",
+                        placeholder = "Enter player name...",
+                        flexGrow = 1,
+                        onChange = function(v) playerNameDraft = v end,
+                        onSubmit = function(v) savePlayerName(v) end,
+                    }),
+                    Theme.button(t, {
+                        text = "Save",
+                        variant = "primary",
+                        width = 58,
+                        onClick = function() savePlayerName(playerNameDraft) end,
+                    }),
+                }),
+                ui.row({ gap = 6, align = "center" }, avatarActionBtns),
             }),
         }),
     }
-    if playerNameMsg ~= "" then
+    if profileFeedback ~= "" then
         table.insert(nameCardChildren, ui.label({
-            text = playerNameMsg,
+            text = profileFeedback,
             fontSize = 11,
             fontWeight = "bold",
-            color = (playerNameMsg == "Name cannot be empty.") and t.danger or t.success,
+            color = profileFeedbackErr and t.danger or (avatarBusy and t.muted or t.success),
         }))
     end
 
@@ -648,11 +796,20 @@ noctalia.state.watch("rev", function()
     render()
 end)
 
+noctalia.state.watch("avatarStatus", function()
+    render()
+end)
+
 function onOpen()
     local st = Storage.load()
     playerNameDraft = st.playerName or "Player"
     playerNameMsg = ""
+    playerNameIsErr = false
     playerNameSeq = playerNameSeq + 1
+    local av = noctalia.state.get("avatarStatus")
+    if type(av) == "table" and not av.busy then
+        noctalia.state.set("avatarStatus", { busy = false, msg = "" })
+    end
     statusMsg = ""
     confirmReset = false
     render()

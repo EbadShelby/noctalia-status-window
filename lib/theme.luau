@@ -380,6 +380,58 @@ function Theme.input(t, props)
     })
 end
 
+local function firstInitial(name)
+    local s = tostring(name or "P")
+    local ch = string.match(s, "[%w]")
+    return string.upper(ch or "P")
+end
+
+function Theme.avatar(t, opts)
+    opts = opts or {}
+    local size = opts.size or 48
+    local shape = (opts.shape == "circle") and "circle" or "square"
+    local radius = (shape == "circle") and math.floor(size / 2) or 8
+    local rs = Theme.rankStyle(opts.rank or "E")
+    local hasImg = type(opts.avatarPath) == "string" and opts.avatarPath ~= ""
+    local innerSize = math.max(16, size - 4)
+    local innerRadius = (shape == "circle") and math.floor(innerSize / 2) or math.max(2, radius - 2)
+
+    local frameProps = {
+        width = size,
+        height = size,
+        radius = radius,
+        fill = hasImg and t.cardFill or rs.fill,
+        border = opts.border or rs.border,
+        borderWidth = 1.5,
+        align = "center",
+        justify = "center",
+        clip = true,
+    }
+    if opts.key then frameProps.key = opts.key end
+    if opts.onClick then frameProps.onClick = opts.onClick end
+    if opts.tooltip then frameProps.tooltip = opts.tooltip end
+
+    local inner
+    if hasImg then
+        inner = ui.image({
+            path = opts.avatarPath,
+            width = innerSize,
+            height = innerSize,
+            radius = innerRadius,
+            fit = "cover",
+        })
+    else
+        inner = ui.label({
+            text = firstInitial(opts.playerName),
+            fontSize = math.floor(size * 0.42),
+            fontWeight = "bold",
+            color = rs.text,
+        })
+    end
+
+    return ui.column(frameProps, { inner })
+end
+
 function Theme.wrapFrame(t, opts, children)
     opts = opts or {}
     local padH = opts.paddingH or 16

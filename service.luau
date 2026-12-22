@@ -5,6 +5,120 @@
 local Rpg = require("./lib/rpg.luau")
 local Storage = require("./lib/storage.luau")
 
+local initialReq = noctalia.state.get("avatarReq")
+local lastAvatarReqId = (type(initialReq) == "table" and initialReq.id) or nil
+local pickInFlight = false
+
+local function handleAvatarRequest(req)
+    if type(req) ~= "table" or not req.id or req.id == lastAvatarReqId then
+        return
+    end
+    lastAvatarReqId = req.id
+
+    local pluginDir = noctalia.pluginDir()
+    local dataDir = noctalia.pluginDataDir()
+    if not pluginDir or not dataDir then return end
+    local scriptPath = pluginDir .. "/scripts/pick_avatar.py"
+    local shape = (req.shape == "circle") and "circle" or "square"
+
+    if req.action == "clear" then
+        noctalia.runAsync({ "python3", scriptPath, "--clear", "--data-dir", dataDir })
+        return
+    end
+
+    if req.action == "pick" or req.action == "crop" then
+        if pickInFlight then return end
+        local isCrop = (req.action == "crop")
+        if isCrop and (type(req.source) ~= "string" or req.source == "") then
+            return
+        end
+        pickInFlight = true
+        local accent = (type(req.accent) == "string" and req.accent ~= "") and req.accent or "#56EEFF"
+        noctalia.state.set("avatarStatus", {
+            busy = true,
+            msg = isCrop and "Adjust crop in window..." or "Select an image...",
+        })
+
+        local argv = {
+            "python3", scriptPath,
+            "--data-dir", dataDir,
+            "--shape", shape,
+            "--crop",
+            "--accent", accent,
+        }
+        if isCrop then
+            table.insert(argv, "--source")
+            table.insert(argv, req.source)
+        else
+            table.insert(argv, "--pick")
+        end
+
+        noctalia.runAsync(argv, function(res)
+            pickInFlight = false
+            if not res or res.exitCode ~= 0 then
+                noctalia.state.set("avatarStatus", {
+                    busy = false,
+                    msg = isCrop and "Could not open cropper." or "Could not open file picker.",
+                    isErr = true,
+                })
+                return
+            end
+            local ok, parsed = pcall(noctalia.json.decode, res.stdout or "")
+            if not ok or type(parsed) ~= "table" then
+                noctalia.state.set("avatarStatus", { busy = false, msg = "Failed to process image.", isErr = true })
+                return
+            end
+            if parsed.ok and type(parsed.path) == "string" and parsed.path ~= "" then
+                local outShape = (parsed.shape == "circle") and "circle" or "square"
+                Storage.mutate(function(state)
+                    state.avatarPath = parsed.path
+                    state.avatarRawPath = parsed.rawPath or state.avatarRawPath or ""
+                    state.avatarOrigPath = parsed.origPath or state.avatarOrigPath or ""
+                    state.avatarShape = outShape
+                    return {}
+                end)
+                noctalia.state.set("avatarStatus", { busy = false, msg = "Profile picture updated" })
+            elseif parsed.cancelled then
+                noctalia.state.set("avatarStatus", { busy = false, msg = "" })
+            else
+                noctalia.state.set("avatarStatus", {
+                    busy = false,
+                    msg = tostring(parsed.error or "Unsupported image"),
+                    isErr = true,
+                })
+            end
+        end, 300000)
+        return
+    end
+
+    if req.action == "reshape" and type(req.source) == "string" and req.source ~= "" then
+        noctalia.runAsync({
+            "python3", scriptPath,
+            "--source", req.source,
+            "--data-dir", dataDir,
+            "--shape", shape,
+        }, function(res)
+            if not res or res.exitCode ~= 0 then return end
+            local ok, parsed = pcall(noctalia.json.decode, res.stdout or "")
+            if ok and type(parsed) == "table" and parsed.ok and type(parsed.path) == "string" and parsed.path ~= "" then
+                Storage.mutate(function(state)
+                    state.avatarPath = parsed.path
+                    state.avatarRawPath = parsed.rawPath or state.avatarRawPath or ""
+                    if parsed.origPath and parsed.origPath ~= "" and (state.avatarOrigPath == nil or state.avatarOrigPath == "") then
+                        state.avatarOrigPath = parsed.origPath
+                    end
+                    state.avatarShape = shape
+                    return {}
+                end)
+            end
+        end, 15000)
+    end
+end
+
+noctalia.state.watch("avatarReq", function(req)
+    handleAvatarRequest(req)
+end)
+
 local function syncAndCheckReset()
     local state = Storage.load()
     local didReset, events = Rpg.checkDailyReset(state)
@@ -29,6 +143,14 @@ function onIpc(event, payload)
         noctalia.togglePanel("ebadshelby/status-window:panel")
     elseif event == "toggle-settings" then
         noctalia.togglePanel("ebadshelby/status-window:settings")
+    elseif event == "set-avatar" and type(payload) == "string" and payload ~= "" then
+        local st = Storage.load()
+        handleAvatarRequest({
+            id = "ipc_" .. tostring(noctalia.nowMs()),
+            action = "reshape",
+            source = payload,
+            shape = st.avatarShape or "square",
+        })
     elseif event == "test-banner" then
         Storage.triggerBanner({
             kind = "level_up",
