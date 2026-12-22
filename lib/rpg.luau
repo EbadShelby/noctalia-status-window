@@ -724,7 +724,7 @@ function Rpg.buildHeatmapData(state, numWeeks)
                 for sk, sxp in pairs(entryStats) do
                     local n = tonumber(sxp) or 0
                     if n > 0 then
-                        table.insert(sortedStats, { key = sk, xp = n })
+                        table.insert(sortedStats, { key = sk, xp = n, levels = math.floor(n / 30) })
                     end
                 end
                 table.sort(sortedStats, function(a, b)
@@ -789,9 +789,10 @@ function Rpg.buildHeatmapData(state, numWeeks)
 
     local weekStats = {}
     for sk, sxp in pairs(weekStatTotals) do
-        table.insert(weekStats, { key = sk, xp = sxp })
+        table.insert(weekStats, { key = sk, xp = sxp, levels = math.floor(sxp / 30) })
     end
     table.sort(weekStats, function(a, b)
+        if a.levels ~= b.levels then return a.levels > b.levels end
         if a.xp ~= b.xp then return a.xp > b.xp end
         return a.key < b.key
     end)

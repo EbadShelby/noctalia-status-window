@@ -1474,10 +1474,18 @@ local function buildActivityTab(state, t)
         }),
     }
 
-    if #(hm.weekStats or {}) > 0 then
+    local weekLevelStats = {}
+    for _, ws in ipairs(hm.weekStats or {}) do
+        if (ws.levels or 0) >= 1 then
+            table.insert(weekLevelStats, ws)
+        end
+    end
+
+    if #weekLevelStats > 0 then
         local pillNodes = {}
-        for i = 1, math.min(5, #hm.weekStats) do
-            local ws = hm.weekStats[i]
+        for i = 1, math.min(5, #weekLevelStats) do
+            local ws = weekLevelStats[i]
+            local lv = ws.levels or 0
             table.insert(pillNodes, ui.row({
                 fill = t.cardFill,
                 border = t.cardBorder,
@@ -1489,9 +1497,10 @@ local function buildActivityTab(state, t)
                 align = "center",
                 justify = "center",
                 flexGrow = 1,
+                tooltip = ws.key .. " +" .. tostring(lv) .. (lv == 1 and " level" or " levels") .. " (+" .. tostring(ws.xp) .. " stat XP)",
             }, {
                 ui.label({ text = ws.key, fontSize = 10, fontWeight = "bold", color = t.accent }),
-                ui.label({ text = "+" .. tostring(ws.xp), fontSize = 10, color = t.textBright }),
+                ui.label({ text = "+" .. tostring(lv), fontSize = 10, fontWeight = "bold", color = t.textBright }),
             }))
         end
         table.insert(activityBlocks, ui.column({ gap = 5 }, {
@@ -1536,10 +1545,17 @@ local function buildActivityTab(state, t)
             }),
         }
 
-        if #(selDay.stats or {}) > 0 then
+        local dayLevelStats = {}
+        for _, ds in ipairs(selDay.stats or {}) do
+            if (ds.levels or 0) >= 1 then
+                table.insert(dayLevelStats, ds)
+            end
+        end
+        if #dayLevelStats > 0 then
             local dayStatPills = {}
-            for i = 1, math.min(6, #selDay.stats) do
-                local ds = selDay.stats[i]
+            for i = 1, math.min(6, #dayLevelStats) do
+                local ds = dayLevelStats[i]
+                local lv = ds.levels or 0
                 table.insert(dayStatPills, ui.row({
                     fill = t.cardFill,
                     border = t.cardBorder,
@@ -1549,9 +1565,10 @@ local function buildActivityTab(state, t)
                     paddingV = 3,
                     gap = 4,
                     align = "center",
+                    tooltip = ds.key .. " +" .. tostring(lv) .. (lv == 1 and " level" or " levels") .. " (+" .. tostring(ds.xp) .. " stat XP)",
                 }, {
                     ui.label({ text = ds.key, fontSize = 10, fontWeight = "bold", color = t.accent }),
-                    ui.label({ text = "+" .. tostring(ds.xp), fontSize = 10, color = t.muted }),
+                    ui.label({ text = "+" .. tostring(lv), fontSize = 10, fontWeight = "bold", color = t.textBright }),
                 }))
             end
             table.insert(detailChildren, ui.row({ gap = 5 }, dayStatPills))
