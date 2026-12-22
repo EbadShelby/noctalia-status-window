@@ -1,5 +1,5 @@
 --!nonstrict
--- Compact bar pill displaying "Status Window".
+-- Compact bar widget: displays "Status Window", an icon glyph, or both (configured in Settings).
 -- Left-click toggles Status Window; right-click toggles Settings.
 
 local Storage = require("./lib/storage.luau")
@@ -12,7 +12,23 @@ local function refreshFromSummary(summary)
     end
     if type(summary) ~= "table" then return end
 
-    barWidget.setText("Status Window")
+    local mode = summary.barDisplay or "text"
+    local iconName = summary.barIcon or "swords"
+
+    if mode == "icon" then
+        barWidget.render(ui.row({ align = "center", justify = "center" }, {
+            ui.glyph({ name = iconName, size = 16 }),
+        }))
+    elseif mode == "both" then
+        barWidget.render(ui.row({ gap = 6, align = "center", justify = "center" }, {
+            ui.glyph({ name = iconName, size = 15 }),
+            ui.label({ text = "Status Window" }),
+        }))
+    else
+        barWidget.render(ui.row({ align = "center", justify = "center" }, {
+            ui.label({ text = "Status Window" }),
+        }))
+    end
 
     local rows = {
         { key = "Player", value = tostring(summary.playerName or "Player") .. "  (" .. tostring(summary.rank or "E") .. "-Rank)" },

@@ -279,21 +279,6 @@ function Theme.button(t, opts)
     local variant = opts.variant or "default"
     local disabled = opts.disabled == true
 
-    if not t.isManhwa then
-        local btnProps = {
-            text = opts.text or "",
-            variant = (variant == "danger") and "destructive" or variant,
-            onClick = disabled and nil or opts.onClick,
-        }
-        if opts.key then btnProps.key = opts.key end
-        if opts.flexGrow then btnProps.flexGrow = opts.flexGrow end
-        if opts.width then btnProps.width = opts.width end
-        if opts.height then btnProps.height = opts.height end
-        if opts.tooltip then btnProps.tooltip = opts.tooltip end
-        if disabled then btnProps.opacity = 0.38 end
-        return ui.button(btnProps)
-    end
-
     local fill = t.btnFill
     local border = t.btnBorder
     local borderWidth = 1

@@ -394,10 +394,10 @@ local function buildQuestsTab(state, t)
             ui.row({ justify = "space_between", align = "center" }, {
                 ui.label({ text = "[ DAILY QUESTS ]", fontSize = 13, fontWeight = "bold", color = t.accent }),
                 ui.label({
-                    text = tostring(done) .. " / " .. tostring(total) .. (state.dailyBonusClaimed and "  CLEARED!" or ("  (Bonus +" .. tostring(Rpg.DAILY_CLEAR_BONUS_XP) .. " XP)")),
+                    text = tostring(done) .. " / " .. tostring(total) .. (state.dailyBonusClaimed and "  CLEARED!" or ""),
                     fontSize = 11,
                     fontWeight = "bold",
-                    color = state.dailyBonusClaimed and t.success or t.gold,
+                    color = state.dailyBonusClaimed and t.success or t.muted,
                 }),
             }),
             ui.progress({
@@ -716,7 +716,7 @@ end
 local function buildHabitsTab(state, t)
     local nodes = {
         ui.label({
-            text = "[ QUICK HABITS ]  Tap +1 anytime to log reps",
+            text = "[ QUICK HABITS ]",
             fontSize = 12,
             fontWeight = "bold",
             color = t.accent,

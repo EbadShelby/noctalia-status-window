@@ -162,6 +162,8 @@ function Rpg.defaultState()
         customNameSet = false,
         theme = "manhwa_cyan",
         statsView = "bars",
+        barDisplay = "text",
+        barIcon = "swords",
         showBanners = true,
         penaltyEnabled = true,
         soundsEnabled = true,
@@ -240,6 +242,14 @@ function Rpg.ensureSchema(state)
     end
     if state.statsView ~= "bars" and state.statsView ~= "radar" then
         state.statsView = "bars"
+        migrated = true
+    end
+    if state.barDisplay ~= "text" and state.barDisplay ~= "icon" and state.barDisplay ~= "both" then
+        state.barDisplay = "text"
+        migrated = true
+    end
+    if type(state.barIcon) ~= "string" or state.barIcon == "" then
+        state.barIcon = "swords"
         migrated = true
     end
     if type(state.todayXp) ~= "number" then state.todayXp = 0 end
@@ -418,12 +428,23 @@ function Rpg.toggleDailyQuest(state, questId)
                 local bonusStat = Rpg.hasStat(state, "DIS") and "DIS" or Rpg.firstStatKey(state)
                 state.dailyBonusStat = bonusStat
                 local bonusEvs = Rpg.grantReward(state, Rpg.DAILY_CLEAR_BONUS_XP, bonusStat, 1)
-                table.insert(events, {
-                    kind = "daily_clear",
-                    title = "[ DAILY QUEST CLEAR ]",
-                    subtitle = "+" .. tostring(Rpg.DAILY_CLEAR_BONUS_XP) .. " Bonus XP",
-                })
                 for _, e in ipairs(bonusEvs) do table.insert(events, e) end
+
+                local bonusNote = "Daily Bonus +" .. tostring(Rpg.DAILY_CLEAR_BONUS_XP) .. " XP (+" .. "1 " .. tostring(bonusStat) .. ")"
+                local attachedToLevelUp = false
+                for _, e in ipairs(events) do
+                    if e.kind == "level_up" then
+                        e.subtitle = e.subtitle .. "  •  " .. bonusNote
+                        attachedToLevelUp = true
+                    end
+                end
+                if not attachedToLevelUp then
+                    table.insert(events, {
+                        kind = "daily_clear",
+                        title = "[ DAILY QUEST CLEAR ]",
+                        subtitle = bonusNote,
+                    })
+                end
             end
             return events, true
         end

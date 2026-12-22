@@ -42,6 +42,8 @@ function Storage.publishSummary(state)
         dailyTotal = total,
         fatigued = state.fatigued == true,
         playerName = state.playerName,
+        barDisplay = state.barDisplay or "text",
+        barIcon = state.barIcon or "swords",
     })
     noctalia.state.set("rev", state.rev)
 end

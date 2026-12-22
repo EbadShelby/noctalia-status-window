@@ -94,8 +94,19 @@ local function toggleRow(t, title, subtitle, isOn, onToggle)
     })
 end
 
+local BAR_ICONS = {
+    { name = "swords",   tip = "Swords" },
+    { name = "shield",   tip = "Shield" },
+    { name = "hexagon",  tip = "Hexagon" },
+    { name = "sparkles", tip = "Sparkles" },
+    { name = "flame",    tip = "Flame" },
+    { name = "bolt",     tip = "Bolt" },
+}
+
 local function buildGeneralTab(state, t)
     local currentView = (state.statsView == "radar") and "radar" or "bars"
+    local currentBarDisplay = state.barDisplay or "text"
+    local currentBarIcon = state.barIcon or "swords"
     local currentTheme = state.theme or "manhwa_cyan"
 
     -- Player Name Card
@@ -127,7 +138,86 @@ local function buildGeneralTab(state, t)
         }))
     end
 
-    -- Color Scheme Preset Buttons
+    -- Taskbar Display Card (Text / Icon / Both + live icon glyph picker)
+    local barCardChildren = {
+        ui.label({ text = "TASKBAR DISPLAY", fontSize = 11, fontWeight = "bold", color = t.accent }),
+        ui.row({ gap = 6 }, {
+            Theme.button(t, {
+                text = "Text",
+                variant = (currentBarDisplay == "text") and "primary" or "default",
+                compact = true,
+                flexGrow = 1,
+                onClick = function()
+                    Storage.mutate(function(s)
+                        s.barDisplay = "text"
+                        return {}
+                    end)
+                    render()
+                end,
+            }),
+            Theme.button(t, {
+                text = "Icon",
+                variant = (currentBarDisplay == "icon") and "primary" or "default",
+                compact = true,
+                flexGrow = 1,
+                onClick = function()
+                    Storage.mutate(function(s)
+                        s.barDisplay = "icon"
+                        return {}
+                    end)
+                    render()
+                end,
+            }),
+            Theme.button(t, {
+                text = "Both",
+                variant = (currentBarDisplay == "both") and "primary" or "default",
+                compact = true,
+                flexGrow = 1,
+                onClick = function()
+                    Storage.mutate(function(s)
+                        s.barDisplay = "both"
+                        return {}
+                    end)
+                    render()
+                end,
+            }),
+        }),
+    }
+
+    if currentBarDisplay == "icon" or currentBarDisplay == "both" then
+        local iconBtns = {}
+        for _, ic in ipairs(BAR_ICONS) do
+            local isSel = (currentBarIcon == ic.name)
+            table.insert(iconBtns, ui.column({
+                key = "bar_ic_" .. ic.name,
+                fill = isSel and t.btnPrimaryFill or t.btnFill,
+                border = isSel and t.btnPrimaryBorder or t.btnBorder,
+                borderWidth = isSel and 1.5 or 1,
+                radius = t.cardRadius,
+                height = 30,
+                flexGrow = 1,
+                align = "center",
+                justify = "center",
+                tooltip = ic.tip,
+                onClick = function()
+                    Storage.mutate(function(s)
+                        s.barIcon = ic.name
+                        return {}
+                    end)
+                    render()
+                end,
+            }, {
+                ui.glyph({
+                    name = ic.name,
+                    size = 16,
+                    color = isSel and t.btnPrimaryText or t.btnText,
+                }),
+            }))
+        end
+        table.insert(barCardChildren, ui.row({ gap = 6 }, iconBtns))
+    end
+
+    -- HUD Color Scheme Picker
     local presetBtns = {}
     for _, p in ipairs(Theme.PRESETS) do
         local isSel = (currentTheme == p.id)
@@ -231,6 +321,16 @@ local function buildGeneralTab(state, t)
                 }),
             }),
         }),
+
+        -- Taskbar Display Switcher (Text / Icon / Both)
+        ui.column({
+            fill = t.cardFillStrong,
+            border = t.cardBorder,
+            borderWidth = 1,
+            radius = t.cardRadius,
+            padding = 10,
+            gap = 7,
+        }, barCardChildren),
 
         -- HUD Color Scheme Picker
         ui.column({
