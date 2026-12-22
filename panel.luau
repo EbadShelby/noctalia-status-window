@@ -554,13 +554,13 @@ local function buildQuestsTab(state, t)
                         }),
                     }),
                 }),
-                ui.row({ key = "dq_act_" .. q.id, width = 76, gap = 4, align = "center", justify = "end" }, {
+                ui.row({ key = "dq_act_" .. q.id, width = 60, gap = 4, align = "center", justify = "end" }, {
                     Theme.button(t, {
                         key = "dq_ed_" .. q.id,
-                        text = "Edit",
-                        fontSize = 11,
+                        glyph = "pencil",
+                        glyphSize = 14,
                         variant = isEditing and "primary" or "default",
-                        width = 44,
+                        width = 28,
                         height = 28,
                         compact = true,
                         tooltip = "Edit Quest",
@@ -683,13 +683,13 @@ local function buildQuestsTab(state, t)
                         }),
                     }),
                 }),
-                ui.row({ key = "oq_act_" .. q.id, width = 76, gap = 4, align = "center", justify = "end" }, {
+                ui.row({ key = "oq_act_" .. q.id, width = 60, gap = 4, align = "center", justify = "end" }, {
                     Theme.button(t, {
                         key = "oq_ed_" .. q.id,
-                        text = "Edit",
-                        fontSize = 11,
+                        glyph = "pencil",
+                        glyphSize = 14,
                         variant = isEditing and "primary" or "default",
-                        width = 44,
+                        width = 28,
                         height = 28,
                         compact = true,
                         tooltip = "Edit Quest",
@@ -878,15 +878,15 @@ local function buildHabitsTab(state, t)
                         }),
                     }),
                 }),
-                -- Fixed-width action cluster with constant 4 buttons so alignment never shifts or jumps
-                ui.row({ key = "hb_act_" .. h.id, width = 148, gap = 4, align = "center", justify = "end" }, {
+                -- Fixed-width action cluster with 4 identical 28x28 buttons so alignment never shifts
+                ui.row({ key = "hb_act_" .. h.id, width = 124, gap = 4, align = "center", justify = "end" }, {
                     Theme.button(t, {
                         key = "hb_undo_" .. h.id,
                         text = "-1",
                         fontSize = 11,
                         variant = "default",
                         disabled = not canUndo,
-                        width = 30,
+                        width = 28,
                         height = 28,
                         compact = true,
                         tooltip = canUndo and ("Undo 1x " .. h.title) or "Nothing to undo today",
@@ -903,7 +903,7 @@ local function buildHabitsTab(state, t)
                         text = "+1",
                         fontSize = 11,
                         variant = "primary",
-                        width = 34,
+                        width = 28,
                         height = 28,
                         compact = true,
                         tooltip = "Log " .. h.title,
@@ -916,10 +916,10 @@ local function buildHabitsTab(state, t)
                     }),
                     Theme.button(t, {
                         key = "hb_ed_" .. h.id,
-                        text = "Edit",
-                        fontSize = 11,
+                        glyph = "pencil",
+                        glyphSize = 14,
                         variant = isEditing and "primary" or "default",
-                        width = 44,
+                        width = 28,
                         height = 28,
                         compact = true,
                         tooltip = "Edit Habit",

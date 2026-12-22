@@ -313,7 +313,7 @@ function Theme.button(t, opts)
         if opts.customText then textColor = opts.customText end
     end
 
-    local padH = opts.paddingH or (opts.compact and 6 or 10)
+    local padH = opts.width and 0 or (opts.paddingH or (opts.compact and 6 or 10))
     local padV = opts.height and 0 or (opts.paddingV or (opts.compact and 5 or 7))
 
     local boxProps = {
@@ -335,14 +335,23 @@ function Theme.button(t, opts)
     if opts.minWidth then boxProps.minWidth = opts.minWidth end
     if opts.tooltip then boxProps.tooltip = opts.tooltip end
 
-    return ui.column(boxProps, {
-        ui.label({
+    local contentNode
+    if opts.glyph then
+        contentNode = ui.glyph({
+            name = opts.glyph,
+            size = opts.glyphSize or 14,
+            color = textColor,
+        })
+    else
+        contentNode = ui.label({
             text = opts.text or "",
             fontSize = opts.fontSize or 12,
             fontWeight = fontWeight,
             color = textColor,
-        }),
-    })
+        })
+    end
+
+    return ui.column(boxProps, { contentNode })
 end
 
 function Theme.input(t, props)

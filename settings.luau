@@ -423,12 +423,13 @@ local function buildStatsTab(state, t)
         local actionBtns = {
             Theme.button(t, {
                 key = "st_ed_" .. key,
-                text = isEditing and "Editing" or "Edit",
-                fontSize = 11,
+                glyph = "pencil",
+                glyphSize = 14,
                 variant = isEditing and "primary" or "default",
-                width = 54,
+                width = 28,
                 height = 28,
                 compact = true,
+                tooltip = "Edit " .. sd.name,
                 onClick = function()
                     editingKey = key
                     codeDraft = key
@@ -489,7 +490,7 @@ local function buildStatsTab(state, t)
                     ui.label({ text = "Lv." .. tostring(val), fontSize = 11, color = t.muted }),
                 }),
             }),
-            ui.row({ key = "st_act_" .. key, width = 88, gap = 6, align = "center", justify = "end" }, actionBtns),
+            ui.row({ key = "st_act_" .. key, width = 62, gap = 6, align = "center", justify = "end" }, actionBtns),
         }))
         table.insert(listNodes, statDropSlot(idx + 1))
     end
