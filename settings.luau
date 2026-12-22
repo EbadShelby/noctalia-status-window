@@ -385,6 +385,53 @@ local function buildGeneralTab(state, t)
         }))
     end
 
+    local bkStatus = noctalia.state.get("backupStatus")
+    local backupBusy = type(bkStatus) == "table" and bkStatus.busy == true
+    local backupMsg = (type(bkStatus) == "table" and type(bkStatus.msg) == "string") and bkStatus.msg or ""
+    local backupIsErr = type(bkStatus) == "table" and bkStatus.isErr == true
+
+    local backupCardChildren = {
+        ui.label({ text = "BACKUP & RESTORE", fontSize = 11, fontWeight = "bold", color = t.accent }),
+        ui.row({ gap = 8 }, {
+            Theme.button(t, {
+                text = backupBusy and "Working..." or "Export Backup",
+                variant = "default",
+                disabled = backupBusy,
+                flexGrow = 1,
+                tooltip = "Save your progress, quests & activity history to JSON",
+                onClick = function()
+                    noctalia.state.set("backupReq", {
+                        id = tostring(noctalia.nowMs()),
+                        action = "export",
+                    })
+                    render()
+                end,
+            }),
+            Theme.button(t, {
+                text = "Import Backup",
+                variant = "default",
+                disabled = backupBusy,
+                flexGrow = 1,
+                tooltip = "Restore progress from a saved JSON backup",
+                onClick = function()
+                    noctalia.state.set("backupReq", {
+                        id = tostring(noctalia.nowMs()),
+                        action = "import",
+                    })
+                    render()
+                end,
+            }),
+        }),
+    }
+    if backupMsg ~= "" then
+        table.insert(backupCardChildren, ui.label({
+            text = backupMsg,
+            fontSize = 11,
+            fontWeight = "bold",
+            color = backupIsErr and t.danger or (backupBusy and t.muted or t.success),
+        }))
+    end
+
     -- Reset Progress Row (2-step safety confirmation)
     local resetControls
     if confirmReset then
@@ -518,6 +565,16 @@ local function buildGeneralTab(state, t)
             end)
             render()
         end),
+
+        -- Backup & Restore Card
+        ui.column({
+            fill = t.cardFillStrong,
+            border = t.cardBorder,
+            borderWidth = 1,
+            radius = t.cardRadius,
+            padding = 10,
+            gap = 7,
+        }, backupCardChildren),
 
         -- Safe 2-click Reset Progress Card
         ui.column({
@@ -800,6 +857,10 @@ noctalia.state.watch("avatarStatus", function()
     render()
 end)
 
+noctalia.state.watch("backupStatus", function()
+    render()
+end)
+
 function onOpen()
     local st = Storage.load()
     playerNameDraft = st.playerName or "Player"
@@ -809,6 +870,10 @@ function onOpen()
     local av = noctalia.state.get("avatarStatus")
     if type(av) == "table" and not av.busy then
         noctalia.state.set("avatarStatus", { busy = false, msg = "" })
+    end
+    local bk = noctalia.state.get("backupStatus")
+    if type(bk) == "table" and not bk.busy then
+        noctalia.state.set("backupStatus", { busy = false, msg = "" })
     end
     statusMsg = ""
     confirmReset = false

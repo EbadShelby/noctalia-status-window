@@ -9,6 +9,10 @@ local initialReq = noctalia.state.get("avatarReq")
 local lastAvatarReqId = (type(initialReq) == "table" and initialReq.id) or nil
 local pickInFlight = false
 
+local initialBackupReq = noctalia.state.get("backupReq")
+local lastBackupReqId = (type(initialBackupReq) == "table" and initialBackupReq.id) or nil
+local backupInFlight = false
+
 local function handleAvatarRequest(req)
     if type(req) ~= "table" or not req.id or req.id == lastAvatarReqId then
         return
@@ -117,6 +121,89 @@ end
 
 noctalia.state.watch("avatarReq", function(req)
     handleAvatarRequest(req)
+end)
+
+local function handleBackupRequest(req)
+    if type(req) ~= "table" or not req.id or req.id == lastBackupReqId then
+        return
+    end
+    lastBackupReqId = req.id
+    if backupInFlight then return end
+
+    local pluginDir = noctalia.pluginDir()
+    local dataDir = noctalia.pluginDataDir()
+    if not pluginDir or not dataDir then return end
+    local scriptPath = pluginDir .. "/scripts/backup_state.py"
+    local stateFile = dataDir .. "/state.json"
+
+    local isImport = (req.action == "import")
+    if not isImport and req.action ~= "export" then return end
+
+    -- Ensure state.json exists on disk before exporting
+    if not isImport then
+        local st = Storage.load()
+        Storage.save(st)
+    end
+
+    backupInFlight = true
+    noctalia.state.set("backupStatus", {
+        busy = true,
+        msg = isImport and "Choose backup file to import..." or "Choose export destination...",
+    })
+
+    local argv = {
+        "python3", scriptPath,
+        "--state-file", stateFile,
+        isImport and "--import" or "--export",
+    }
+    if type(req.file) == "string" and req.file ~= "" then
+        table.insert(argv, "--file")
+        table.insert(argv, req.file)
+    end
+
+    noctalia.runAsync(argv, function(res)
+        backupInFlight = false
+        if not res or res.exitCode ~= 0 then
+            noctalia.state.set("backupStatus", {
+                busy = false,
+                msg = isImport and "Import failed." or "Export failed.",
+                isErr = true,
+            })
+            return
+        end
+        local ok, parsed = pcall(noctalia.json.decode, res.stdout or "")
+        if not ok or type(parsed) ~= "table" then
+            noctalia.state.set("backupStatus", { busy = false, msg = "Unexpected backup response.", isErr = true })
+            return
+        end
+        if parsed.ok then
+            if isImport then
+                local st = Storage.load()
+                Storage.publishSummary(st)
+                noctalia.state.set("backupStatus", {
+                    busy = false,
+                    msg = tostring(parsed.summary or "Backup restored"),
+                })
+            else
+                noctalia.state.set("backupStatus", {
+                    busy = false,
+                    msg = "Exported " .. tostring(parsed.filename or "backup.json"),
+                })
+            end
+        elseif parsed.cancelled then
+            noctalia.state.set("backupStatus", { busy = false, msg = "" })
+        else
+            noctalia.state.set("backupStatus", {
+                busy = false,
+                msg = tostring(parsed.error or "Backup error"),
+                isErr = true,
+            })
+        end
+    end, 300000)
+end
+
+noctalia.state.watch("backupReq", function(req)
+    handleBackupRequest(req)
 end)
 
 local function syncAndCheckReset()

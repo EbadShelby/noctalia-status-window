@@ -24,6 +24,8 @@ Rpg.LEGACY_STAT_MAP = {
 }
 
 Rpg.DIFFICULTY_RANKS = { "E", "D", "C", "B", "A", "S", "SS", "SSS" }
+Rpg.WEEKDAY_SHORT = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }
+Rpg.WEEKDAY_LETTER = { "M", "T", "W", "T", "F", "S", "S" }
 
 Rpg.DIFFICULTY_XP = {
     E   = 10,
@@ -109,6 +111,84 @@ end
 
 function Rpg.weekStr()
     return os.date("%Y-W%W")
+end
+
+function Rpg.weekdayForTime(ts)
+    local w = tonumber(os.date("%w", ts)) or 1 -- 0=Sun..6=Sat
+    return (w == 0) and 7 or w -- 1=Mon..7=Sun
+end
+
+function Rpg.todayWeekday()
+    return Rpg.weekdayForTime(os.time())
+end
+
+function Rpg.weekdayForDateStr(dateStr)
+    if type(dateStr) ~= "string" then return Rpg.todayWeekday() end
+    local y, m, d = string.match(dateStr, "^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
+    if not y then return Rpg.todayWeekday() end
+    local ts = os.time({
+        year = tonumber(y),
+        month = tonumber(m),
+        day = tonumber(d),
+        hour = 12,
+        min = 0,
+        sec = 0,
+    })
+    return Rpg.weekdayForTime(ts)
+end
+
+function Rpg.normalizeDays(rawDays)
+    local seen = {}
+    if type(rawDays) == "table" then
+        for _, v in ipairs(rawDays) do
+            local n = math.floor(tonumber(v) or 0)
+            if n >= 1 and n <= 7 then
+                seen[n] = true
+            end
+        end
+    end
+    local out = {}
+    for d = 1, 7 do
+        if seen[d] then table.insert(out, d) end
+    end
+    if #out == 0 then
+        return { 1, 2, 3, 4, 5, 6, 7 }
+    end
+    return out
+end
+
+function Rpg.isEveryDay(days)
+    if type(days) ~= "table" or #days == 0 then return true end
+    return #Rpg.normalizeDays(days) == 7
+end
+
+function Rpg.isQuestActiveOnDay(q, weekday)
+    local wd = weekday or Rpg.todayWeekday()
+    if type(q) ~= "table" or type(q.days) ~= "table" or #q.days == 0 then
+        return true
+    end
+    for _, d in ipairs(q.days) do
+        if d == wd then return true end
+    end
+    return false
+end
+
+function Rpg.formatDaysLabel(days, showEveryDay)
+    local norm = Rpg.normalizeDays(days)
+    if #norm == 7 then
+        return showEveryDay and "Every Day" or ""
+    end
+    if #norm == 5 and norm[1] == 1 and norm[5] == 5 then
+        return "Weekdays"
+    end
+    if #norm == 2 and norm[1] == 6 and norm[2] == 7 then
+        return "Weekends"
+    end
+    local parts = {}
+    for _, d in ipairs(norm) do
+        table.insert(parts, Rpg.WEEKDAY_SHORT[d])
+    end
+    return table.concat(parts, "/")
 end
 
 function Rpg.xpNeeded(level)
@@ -355,19 +435,109 @@ function Rpg.ensureSchema(state)
     end
 
     normalizeList(state.dailyQuests)
+    for _, q in ipairs(state.dailyQuests) do
+        if q.days ~= nil then
+            local norm = Rpg.normalizeDays(q.days)
+            if #norm == 7 then
+                q.days = nil
+                migrated = true
+            else
+                q.days = norm
+            end
+        end
+    end
     normalizeList(state.oneOffQuests)
     normalizeList(state.habits)
+
+    -- Backfill today's detailed activity items & per-stat XP from already-completed quests/habits
+    -- when upgrading from an older state.json that only stored { xp, tasks, dailyCleared }.
+    if state.lastResetDate == today then
+        local todayEntry = state.activityLog[today]
+        local needsItems = (type(todayEntry) == "table") and (type(todayEntry.items) ~= "table" or #todayEntry.items == 0)
+        local needsStats = (type(todayEntry) == "table") and (type(todayEntry.stats) ~= "table" or next(todayEntry.stats) == nil)
+        if needsItems or needsStats then
+            local builtItems = {}
+            local builtStats = {}
+            local function addBackfill(kind, item, count)
+                local c = math.max(1, math.floor(count or 1))
+                local unitXp = item.awardedXp or Rpg.xpForDifficulty(item.rank)
+                local stList = item.awardedStats or item.stats or { fallbackKey }
+                local copyS = {}
+                for _, sk in ipairs(stList) do table.insert(copyS, sk) end
+                table.insert(builtItems, {
+                    id = item.id,
+                    kind = kind,
+                    title = item.title,
+                    rank = item.rank,
+                    xp = unitXp * c,
+                    stats = copyS,
+                    count = c,
+                })
+                local share = item.awardedStatXp or Rpg.statShareXp(unitXp, #copyS)
+                for _, sk in ipairs(copyS) do
+                    builtStats[sk] = (builtStats[sk] or 0) + (share * c)
+                end
+            end
+
+            for _, q in ipairs(state.dailyQuests) do
+                if q.done then addBackfill("daily", q, 1) end
+            end
+            for _, q in ipairs(state.oneOffQuests) do
+                if q.done then addBackfill("oneoff", q, 1) end
+            end
+            for _, h in ipairs(state.habits) do
+                if (h.todayCount or 0) > 0 then addBackfill("habit", h, h.todayCount) end
+            end
+            if state.dailyBonusClaimed then
+                local bStat = state.dailyBonusStat or (Rpg.hasStat(state, "DIS") and "DIS" or fallbackKey)
+                builtStats[bStat] = (builtStats[bStat] or 0) + 30
+            end
+
+            if #builtItems > 0 then
+                if needsItems then
+                    todayEntry.items = builtItems
+                    migrated = true
+                end
+                if needsStats and next(builtStats) ~= nil then
+                    todayEntry.stats = builtStats
+                    migrated = true
+                end
+            end
+        end
+    end
 
     return state, migrated
 end
 
-function Rpg.dailyProgress(state)
-    local total = #(state.dailyQuests or {})
+function Rpg.dailyProgress(state, weekday)
+    local wd = weekday or Rpg.todayWeekday()
+    local total = 0
     local done = 0
     for _, q in ipairs(state.dailyQuests or {}) do
-        if q.done then done = done + 1 end
+        if Rpg.isQuestActiveOnDay(q, wd) then
+            total = total + 1
+            if q.done then done = done + 1 end
+        end
     end
     return done, total
+end
+
+local function pruneActivityEntry(state, dateKey, entry)
+    local hasItems = type(entry.items) == "table" and #entry.items > 0
+    local hasStats = false
+    if type(entry.stats) == "table" then
+        for _, v in pairs(entry.stats) do
+            if (tonumber(v) or 0) > 0 then
+                hasStats = true
+                break
+            end
+        end
+    end
+    if (entry.xp or 0) <= 0 and (entry.tasks or 0) <= 0 and not entry.dailyCleared and not hasItems and not hasStats then
+        state.activityLog[dateKey] = nil
+    else
+        state.activityLog[dateKey] = entry
+    end
 end
 
 function Rpg.recordActivity(state, deltaXp, deltaTasks, dailyClearedFlag)
@@ -384,11 +554,89 @@ function Rpg.recordActivity(state, deltaXp, deltaTasks, dailyClearedFlag)
     if dailyClearedFlag ~= nil then
         entry.dailyCleared = dailyClearedFlag == true
     end
-    if entry.xp <= 0 and entry.tasks <= 0 and not entry.dailyCleared then
-        state.activityLog[today] = nil
-    else
-        state.activityLog[today] = entry
+    pruneActivityEntry(state, today, entry)
+end
+
+function Rpg.recordActivityStats(state, statDeltas)
+    if type(statDeltas) ~= "table" then return end
+    if type(state.activityLog) ~= "table" then
+        state.activityLog = {}
     end
+    local today = Rpg.todayStr()
+    local entry = state.activityLog[today]
+    if type(entry) ~= "table" then
+        entry = { xp = 0, tasks = 0, dailyCleared = false }
+    end
+    if type(entry.stats) ~= "table" then
+        entry.stats = {}
+    end
+    for k, delta in pairs(statDeltas) do
+        local cur = (tonumber(entry.stats[k]) or 0) + math.floor(delta or 0)
+        if cur <= 0 then
+            entry.stats[k] = nil
+        else
+            entry.stats[k] = cur
+        end
+    end
+    pruneActivityEntry(state, today, entry)
+end
+
+function Rpg.recordActivityItem(state, kind, title, xpPerUnit, statsList, deltaCount, itemId, rank)
+    local delta = math.floor(deltaCount or 0)
+    if delta == 0 or not title or title == "" then return end
+    if type(state.activityLog) ~= "table" then
+        state.activityLog = {}
+    end
+    local today = Rpg.todayStr()
+    local entry = state.activityLog[today]
+    if type(entry) ~= "table" then
+        entry = { xp = 0, tasks = 0, dailyCleared = false }
+    end
+    if type(entry.items) ~= "table" then
+        entry.items = {}
+    end
+
+    local foundIdx = nil
+    for i, it in ipairs(entry.items) do
+        if it.kind == kind and ((itemId and it.id == itemId) or it.title == title) then
+            foundIdx = i
+            break
+        end
+    end
+
+    local unitXp = math.max(0, math.floor(xpPerUnit or 0))
+    if foundIdx then
+        local it = entry.items[foundIdx]
+        local newCount = (it.count or 1) + delta
+        if newCount <= 0 then
+            table.remove(entry.items, foundIdx)
+        else
+            it.count = newCount
+            it.title = title
+            if itemId then it.id = itemId end
+            if rank then it.rank = rank end
+            it.xp = math.max(0, (it.xp or 0) + (unitXp * delta))
+            if type(statsList) == "table" and #statsList > 0 then
+                local copyS = {}
+                for _, s in ipairs(statsList) do table.insert(copyS, s) end
+                it.stats = copyS
+            end
+        end
+    elseif delta > 0 then
+        local copyS = {}
+        for _, s in ipairs(statsList or {}) do table.insert(copyS, s) end
+        table.insert(entry.items, {
+            id = itemId,
+            kind = kind,
+            title = title,
+            rank = rank,
+            xp = unitXp * delta,
+            stats = copyS,
+            count = delta,
+        })
+    end
+
+    pruneActivityEntry(state, today, entry)
 end
 
 function Rpg.activityLevel(entry)
@@ -421,10 +669,13 @@ function Rpg.buildHeatmapData(state, numWeeks)
     local startMon = thisWeekMon - ((weeksCount - 1) * 7 * 86400)
 
     local weeks = {}
+    local daysByKey = {}
     local activeDays = 0
     local bestDayXp = 0
     local dailyClears = 0
     local recentActive = {}
+    local weekStatTotals = {}
+    local sevenDaysCutoff = todayNoon - (6 * 86400)
 
     local prevMonth = nil
     for w = 0, weeksCount - 1 do
@@ -449,6 +700,42 @@ function Rpg.buildHeatmapData(state, numWeeks)
             local xp = entry and (entry.xp or 0) or 0
             local tasks = entry and (entry.tasks or 0) or 0
             local cleared = entry and (entry.dailyCleared == true) or false
+            local entryStats = (entry and type(entry.stats) == "table") and entry.stats or {}
+            local entryItems = (entry and type(entry.items) == "table") and entry.items or {}
+
+            if not isFuture and ts >= sevenDaysCutoff then
+                for sk, sxp in pairs(entryStats) do
+                    local n = tonumber(sxp) or 0
+                    if n > 0 then
+                        weekStatTotals[sk] = (weekStatTotals[sk] or 0) + n
+                    end
+                end
+            end
+
+            if not isFuture then
+                local sortedStats = {}
+                for sk, sxp in pairs(entryStats) do
+                    local n = tonumber(sxp) or 0
+                    if n > 0 then
+                        table.insert(sortedStats, { key = sk, xp = n })
+                    end
+                end
+                table.sort(sortedStats, function(a, b)
+                    if a.xp ~= b.xp then return a.xp > b.xp end
+                    return a.key < b.key
+                end)
+
+                daysByKey[key] = {
+                    dateKey = key,
+                    label = isToday and (os.date("%b %d", ts) .. " (Today)") or os.date("%b %d", ts),
+                    fullLabel = isToday and (os.date("%a, %b %d", ts) .. " (Today)") or os.date("%a, %b %d", ts),
+                    xp = xp,
+                    tasks = tasks,
+                    cleared = cleared,
+                    stats = sortedStats,
+                    items = entryItems,
+                }
+            end
 
             if not isFuture and (xp > 0 or tasks > 0) then
                 activeDays = activeDays + 1
@@ -493,8 +780,19 @@ function Rpg.buildHeatmapData(state, numWeeks)
         table.insert(recent, recentActive[i])
     end
 
+    local weekStats = {}
+    for sk, sxp in pairs(weekStatTotals) do
+        table.insert(weekStats, { key = sk, xp = sxp })
+    end
+    table.sort(weekStats, function(a, b)
+        if a.xp ~= b.xp then return a.xp > b.xp end
+        return a.key < b.key
+    end)
+
     return {
         weeks = weeks,
+        daysByKey = daysByKey,
+        weekStats = weekStats,
         activeDays = activeDays,
         bestDayXp = bestDayXp,
         dailyClears = dailyClears,
@@ -541,15 +839,18 @@ function Rpg.grantReward(state, xpAmount, statKeys, directStatPoints, perStatXpO
         table.insert(keys, statKeys)
     end
 
+    local statDeltas = {}
     if #keys > 0 then
         if directStatPoints and directStatPoints > 0 then
             for _, k in ipairs(keys) do
                 state.stats[k] = state.stats[k] + directStatPoints
+                statDeltas[k] = (statDeltas[k] or 0) + (directStatPoints * 30)
             end
         elseif gainedXp > 0 then
             local share = perStatXpOverride or Rpg.statShareXp(gainedXp, #keys)
             for _, k in ipairs(keys) do
                 state.statProgress[k] = (state.statProgress[k] or 0) + share
+                statDeltas[k] = (statDeltas[k] or 0) + share
                 while state.statProgress[k] >= 30 do
                     state.statProgress[k] = state.statProgress[k] - 30
                     state.stats[k] = state.stats[k] + 1
@@ -563,6 +864,9 @@ function Rpg.grantReward(state, xpAmount, statKeys, directStatPoints, perStatXpO
     state.todayXp = (state.todayXp or 0) + gainedXp
     if gainedXp > 0 then
         Rpg.recordActivity(state, gainedXp, 0, nil)
+    end
+    if next(statDeltas) ~= nil then
+        Rpg.recordActivityStats(state, statDeltas)
     end
 
     local leveledUp = false
@@ -605,15 +909,18 @@ function Rpg.revokeReward(state, xpAmount, statKeys, directStatPoints, perStatXp
         table.insert(keys, statKeys)
     end
 
+    local statDeltas = {}
     if #keys > 0 then
         if directStatPoints and directStatPoints > 0 then
             for _, k in ipairs(keys) do
                 state.stats[k] = math.max(1, (state.stats[k] or 1) - directStatPoints)
+                statDeltas[k] = (statDeltas[k] or 0) - (directStatPoints * 30)
             end
         elseif lostXp > 0 then
             local share = perStatXpOverride or Rpg.statShareXp(lostXp, #keys)
             for _, k in ipairs(keys) do
                 state.statProgress[k] = (state.statProgress[k] or 0) - share
+                statDeltas[k] = (statDeltas[k] or 0) - share
                 while state.statProgress[k] < 0 and (state.stats[k] or 1) > 1 do
                     state.stats[k] = state.stats[k] - 1
                     state.statProgress[k] = state.statProgress[k] + 30
@@ -629,6 +936,9 @@ function Rpg.revokeReward(state, xpAmount, statKeys, directStatPoints, perStatXp
     state.todayXp = math.max(0, (state.todayXp or 0) - lostXp)
     if lostXp > 0 then
         Rpg.recordActivity(state, -lostXp, 0, nil)
+    end
+    if next(statDeltas) ~= nil then
+        Rpg.recordActivityStats(state, statDeltas)
     end
     state.xp = (state.xp or 0) - lostXp
     while state.xp < 0 and (state.level or 1) > 1 do
@@ -658,6 +968,7 @@ function Rpg.toggleDailyQuest(state, questId)
                     local revStats = q.awardedStats or Rpg.itemStats(state, q)
                     Rpg.revokeReward(state, revXp, revStats, nil, q.awardedStatXp)
                     Rpg.recordActivity(state, 0, -1, nil)
+                    Rpg.recordActivityItem(state, "daily", q.title, revXp, revStats, -1, q.id, q.rank)
                 end
                 q.claimedToday = false
                 q.awardedXp = nil
@@ -677,6 +988,7 @@ function Rpg.toggleDailyQuest(state, questId)
             q.awardedStatXp = shareXp
             local evs = Rpg.grantReward(state, xpGain, targetStats, nil, shareXp)
             Rpg.recordActivity(state, 0, 1, nil)
+            Rpg.recordActivityItem(state, "daily", q.title, xpGain, targetStats, 1, q.id, q.rank)
             for _, e in ipairs(evs) do table.insert(events, e) end
 
             local done, total = Rpg.dailyProgress(state)
@@ -722,6 +1034,7 @@ function Rpg.toggleOneOffQuest(state, questId)
                     local revStats = q.awardedStats or Rpg.itemStats(state, q)
                     Rpg.revokeReward(state, revXp, revStats, nil, q.awardedStatXp)
                     Rpg.recordActivity(state, 0, -1, nil)
+                    Rpg.recordActivityItem(state, "oneoff", q.title, revXp, revStats, -1, q.id, q.rank)
                 end
                 q.claimedToday = false
                 q.awardedXp = nil
@@ -740,6 +1053,7 @@ function Rpg.toggleOneOffQuest(state, questId)
             q.awardedStatXp = shareXp
             local evs = Rpg.grantReward(state, xpGain, targetStats, nil, shareXp)
             Rpg.recordActivity(state, 0, 1, nil)
+            Rpg.recordActivityItem(state, "oneoff", q.title, xpGain, targetStats, 1, q.id, q.rank)
             for _, e in ipairs(evs) do table.insert(events, e) end
             return events, true
         end
@@ -758,6 +1072,7 @@ function Rpg.triggerHabit(state, habitId)
             local shareXp = Rpg.statShareXp(xpGain, #targetStats)
             local evs = Rpg.grantReward(state, xpGain, targetStats, nil, shareXp)
             Rpg.recordActivity(state, 0, 1, nil)
+            Rpg.recordActivityItem(state, "habit", h.title, xpGain, targetStats, 1, h.id, h.rank)
             for _, e in ipairs(evs) do table.insert(events, e) end
             return events, true
         end
@@ -778,6 +1093,7 @@ function Rpg.undoHabit(state, habitId)
             local shareXp = Rpg.statShareXp(xpLoss, #targetStats)
             Rpg.revokeReward(state, xpLoss, targetStats, nil, shareXp)
             Rpg.recordActivity(state, 0, -1, nil)
+            Rpg.recordActivityItem(state, "habit", h.title, xpLoss, targetStats, -1, h.id, h.rank)
             return true
         end
     end
@@ -804,11 +1120,12 @@ local function cleanStatSelection(state, statInput)
     return out
 end
 
-function Rpg.addDailyQuest(state, title, statInput, rank)
+function Rpg.addDailyQuest(state, title, statInput, rank, daysInput)
     local clean = trimStr(title)
     if clean == "" then return false end
     local r = Rpg.DIFFICULTY_XP[rank] and rank or "C"
     local chosen = cleanStatSelection(state, statInput)
+    local normDays = Rpg.normalizeDays(daysInput)
     table.insert(state.dailyQuests, {
         id = Rpg.nextId(state, "dq"),
         title = clean,
@@ -816,16 +1133,18 @@ function Rpg.addDailyQuest(state, title, statInput, rank)
         stat = chosen[1],
         rank = r,
         xp = Rpg.xpForDifficulty(r),
+        days = (#normDays < 7) and normDays or nil,
         done = false,
     })
     return true
 end
 
-function Rpg.updateDailyQuest(state, questId, title, statInput, rank)
+function Rpg.updateDailyQuest(state, questId, title, statInput, rank, daysInput)
     local clean = trimStr(title)
     if clean == "" then return false end
     local r = Rpg.DIFFICULTY_XP[rank] and rank or "C"
     local chosen = cleanStatSelection(state, statInput)
+    local normDays = (daysInput ~= nil) and Rpg.normalizeDays(daysInput) or nil
     for _, q in ipairs(state.dailyQuests) do
         if q.id == questId then
             q.title = clean
@@ -833,6 +1152,9 @@ function Rpg.updateDailyQuest(state, questId, title, statInput, rank)
             q.stat = chosen[1]
             q.rank = r
             q.xp = Rpg.xpForDifficulty(r)
+            if normDays ~= nil then
+                q.days = (#normDays < 7) and normDays or nil
+            end
             return true
         end
     end
@@ -1059,6 +1381,12 @@ function Rpg.updateStat(state, oldKey, newRawKey, newRawName)
                 item.stat = updated[1]
             end
         end
+        for _, entry in pairs(state.activityLog or {}) do
+            if type(entry) == "table" and type(entry.stats) == "table" and entry.stats[oldKey] then
+                entry.stats[newKey] = (entry.stats[newKey] or 0) + entry.stats[oldKey]
+                entry.stats[oldKey] = nil
+            end
+        end
     end
     return true, "Updated " .. newKey .. " — " .. name
 end
@@ -1144,6 +1472,8 @@ function Rpg.resetProgress(state)
         q.claimedToday = false
         q.awardedXp = nil
         q.awardedStat = nil
+        q.awardedStats = nil
+        q.awardedStatXp = nil
     end
     Rpg.clearCompletedOneOffs(state)
     for _, h in ipairs(state.habits or {}) do
@@ -1165,7 +1495,8 @@ function Rpg.checkDailyReset(state)
     local events = {}
     local penaltyOn = (state.penaltyEnabled ~= false)
 
-    local done, total = Rpg.dailyProgress(state)
+    local prevWd = Rpg.weekdayForDateStr(state.lastResetDate)
+    local done, total = Rpg.dailyProgress(state, prevWd)
     if total > 0 and done < total and not state.dailyBonusClaimed then
         if penaltyOn then
             state.fatigued = true
@@ -1182,6 +1513,8 @@ function Rpg.checkDailyReset(state)
         q.claimedToday = false
         q.awardedXp = nil
         q.awardedStat = nil
+        q.awardedStats = nil
+        q.awardedStatXp = nil
     end
     Rpg.clearCompletedOneOffs(state)
     for _, h in ipairs(state.habits) do

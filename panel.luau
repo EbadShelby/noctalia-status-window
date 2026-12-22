@@ -11,12 +11,14 @@ local activeTab = "status"
 -- Quest form state (supports adding & editing both Daily and One-Off quests)
 local formSeq = 1
 local questFormOpen = false
+local showOffDayQuests = false
 local questKind = "daily" -- "daily" | "oneoff"
 local editingQuestId = nil
 local editingQuestKind = nil
 local questTitle = ""
 local questStats = { "DIS" }
 local questRank = "C"
+local questDays = { 1, 2, 3, 4, 5, 6, 7 }
 
 -- Habit form state (supports adding & editing habits)
 local habitFormOpen = false
@@ -24,6 +26,9 @@ local editingHabitId = nil
 local habitTitle = ""
 local habitStats = { "BDY" }
 local habitRank = "E"
+
+-- Activity tab interactive day inspector state
+local selectedActivityDay = nil
 
 -- One-shot scroll reveal target when expanding/editing a form
 local activeRevealKey = nil
@@ -41,6 +46,7 @@ local function clearQuestForm()
     editingQuestId = nil
     editingQuestKind = nil
     questTitle = ""
+    questDays = { 1, 2, 3, 4, 5, 6, 7 }
     activeRevealKey = nil
     formSeq = formSeq + 1
 end
@@ -213,6 +219,63 @@ local function statPickerRow(state, selectedList, onToggle, t)
         table.insert(wrapperChildren, r)
     end
     return ui.column({ gap = 6 }, wrapperChildren)
+end
+
+local function hasDaySelected(days, dayNum)
+    for _, d in ipairs(days or {}) do
+        if d == dayNum then return true end
+    end
+    return false
+end
+
+local function toggleDaySelected(days, dayNum)
+    local out = {}
+    local found = false
+    for _, d in ipairs(days or {}) do
+        if d == dayNum then
+            found = true
+        else
+            table.insert(out, d)
+        end
+    end
+    if found then
+        if #out == 0 then return days end
+        return Rpg.normalizeDays(out)
+    else
+        table.insert(out, dayNum)
+        return Rpg.normalizeDays(out)
+    end
+end
+
+local function daysPicker(selectedDays, onToggle, t)
+    local dayBtns = {}
+    for d = 1, 7 do
+        local isSel = hasDaySelected(selectedDays, d)
+        table.insert(dayBtns, Theme.button(t, {
+            text = Rpg.WEEKDAY_LETTER[d],
+            fontSize = 11,
+            tooltip = Rpg.WEEKDAY_SHORT[d],
+            variant = isSel and "primary" or "default",
+            compact = true,
+            flexGrow = 1,
+            onClick = function()
+                onToggle(d)
+                render()
+            end,
+        }))
+    end
+    return ui.column({ gap = 6 }, {
+        ui.row({ justify = "space_between", align = "center" }, {
+            ui.label({ text = "ACTIVE DAYS", fontSize = 10, fontWeight = "bold", color = t.muted }),
+            ui.label({
+                text = Rpg.formatDaysLabel(selectedDays, true),
+                fontSize = 11,
+                fontWeight = "bold",
+                color = t.accent,
+            }),
+        }),
+        ui.row({ gap = 4 }, dayBtns),
+    })
 end
 
 local function difficultyPicker(selected, onPick, t)
@@ -448,7 +511,7 @@ local function submitQuestForm()
             if editingQuestKind == "oneoff" then
                 Rpg.updateOneOffQuest(s, editingQuestId, questTitle, questStats, questRank)
             else
-                Rpg.updateDailyQuest(s, editingQuestId, questTitle, questStats, questRank)
+                Rpg.updateDailyQuest(s, editingQuestId, questTitle, questStats, questRank, questDays)
             end
             return {}
         end)
@@ -457,7 +520,7 @@ local function submitQuestForm()
             if questKind == "oneoff" then
                 Rpg.addOneOffQuest(s, questTitle, questStats, questRank)
             else
-                Rpg.addDailyQuest(s, questTitle, questStats, questRank)
+                Rpg.addDailyQuest(s, questTitle, questStats, questRank, questDays)
             end
             return {}
         end)
@@ -518,14 +581,49 @@ local function buildQuestsTab(state, t)
         }),
     }
 
-    if #state.dailyQuests == 0 then
+    local todayWd = Rpg.todayWeekday()
+    local activeDailies = {}
+    local offDayDailies = {}
+    for origIdx, q in ipairs(state.dailyQuests or {}) do
+        if Rpg.isQuestActiveOnDay(q, todayWd) then
+            table.insert(activeDailies, { q = q, origIdx = origIdx })
+        else
+            table.insert(offDayDailies, { q = q, origIdx = origIdx })
+        end
+    end
+
+    if #(state.dailyQuests or {}) == 0 then
         table.insert(nodes, ui.label({ text = "No Daily Quests yet. Add one below!", fontSize = 12, color = t.muted }))
+    elseif #activeDailies == 0 then
+        table.insert(nodes, ui.label({
+            text = "Rest day — no daily quests scheduled for " .. Rpg.WEEKDAY_SHORT[todayWd] .. ".",
+            fontSize = 12,
+            color = t.muted,
+        }))
     else
-        local dailyListNodes = {
-            dropSlot("dq", 1, "daily-quest", Rpg.reorderDailyQuest),
-        }
-        for idx, q in ipairs(state.dailyQuests) do
+        local dailyListNodes = {}
+        for i, item in ipairs(activeDailies) do
+            local q = item.q
+            local origIdx = item.origIdx
             local isEditing = (editingQuestId == q.id and editingQuestKind == "daily")
+            local schedLabel = Rpg.formatDaysLabel(q.days, false)
+            local metaRowChildren = {
+                Theme.rankPill(t, q.rank or "D", tostring(q.rank or "D") .. "-RANK", true),
+                ui.label({
+                    text = formatStatTags(state, q),
+                    fontSize = 11,
+                    color = t.accent,
+                }),
+            }
+            if schedLabel ~= "" then
+                table.insert(metaRowChildren, ui.label({
+                    text = "•  " .. schedLabel,
+                    fontSize = 10,
+                    color = t.muted,
+                }))
+            end
+
+            table.insert(dailyListNodes, dropSlot("dq", origIdx, "daily-quest", Rpg.reorderDailyQuest))
             table.insert(dailyListNodes, ui.row({
                 key = "dq_row_" .. q.id,
                 fill = isEditing and t.cardFillStrong or t.cardFill,
@@ -567,14 +665,7 @@ local function buildQuestsTab(state, t)
                             fontWeight = q.done and "normal" or "bold",
                             color = q.done and t.muted or t.textBright,
                         }),
-                        ui.row({ gap = 6, align = "center" }, {
-                            Theme.rankPill(t, q.rank or "D", tostring(q.rank or "D") .. "-RANK", true),
-                            ui.label({
-                                text = formatStatTags(state, q),
-                                fontSize = 11,
-                                color = t.accent,
-                            }),
-                        }),
+                        ui.row({ gap = 6, align = "center" }, metaRowChildren),
                     }),
                 }),
                 ui.row({ key = "dq_act_" .. q.id, width = 60, gap = 4, align = "center", justify = "end" }, {
@@ -600,6 +691,7 @@ local function buildQuestsTab(state, t)
                             questTitle = q.title
                             questStats = Rpg.itemStats(state, q)
                             questRank = q.rank or "C"
+                            questDays = Rpg.normalizeDays(q.days)
                             formSeq = formSeq + 1
                             activeRevealKey = "quest_form_" .. tostring(formSeq)
                             render()
@@ -625,9 +717,128 @@ local function buildQuestsTab(state, t)
                     }),
                 }),
             }))
-            table.insert(dailyListNodes, dropSlot("dq", idx + 1, "daily-quest", Rpg.reorderDailyQuest))
+            if i == #activeDailies then
+                table.insert(dailyListNodes, dropSlot("dq", origIdx + 1, "daily-quest", Rpg.reorderDailyQuest))
+            end
         end
         table.insert(nodes, ui.column({ gap = 0 }, dailyListNodes))
+    end
+
+    -- Optional collapsible off-day Daily Quests drawer (only visible when at least 1 quest is scheduled for other days)
+    if #offDayDailies > 0 then
+        table.insert(nodes, ui.row({
+            key = "dq_offday_toggle",
+            fill = t.cardFill,
+            border = t.cardBorder,
+            borderWidth = 1,
+            radius = t.cardRadius,
+            paddingH = 10,
+            paddingV = 6,
+            align = "center",
+            justify = "space_between",
+            onClick = function()
+                showOffDayQuests = not showOffDayQuests
+                render()
+            end,
+        }, {
+            ui.label({
+                text = "Other Days (" .. tostring(#offDayDailies) .. ")",
+                fontSize = 11,
+                fontWeight = "bold",
+                color = t.muted,
+            }),
+            ui.label({
+                text = showOffDayQuests and "Hide ▴" or "Show ▾",
+                fontSize = 10,
+                color = t.muted,
+            }),
+        }))
+
+        if showOffDayQuests then
+            local offNodes = {}
+            for _, item in ipairs(offDayDailies) do
+                local q = item.q
+                local isEditing = (editingQuestId == q.id and editingQuestKind == "daily")
+                table.insert(offNodes, ui.row({
+                    key = "dq_off_" .. q.id,
+                    fill = isEditing and t.cardFillStrong or t.cardFill,
+                    border = isEditing and t.accent or t.cardBorder,
+                    borderWidth = 1,
+                    radius = t.cardRadius,
+                    paddingH = 10,
+                    paddingV = 6,
+                    gap = 6,
+                    align = "center",
+                    justify = "space_between",
+                    opacity = isEditing and 1.0 or 0.72,
+                }, {
+                    ui.column({ flexGrow = 1, gap = 2 }, {
+                        ui.label({
+                            text = q.title,
+                            fontSize = 12,
+                            color = t.muted,
+                        }),
+                        ui.row({ gap = 6, align = "center" }, {
+                            Theme.rankPill(t, q.rank or "D", tostring(q.rank or "D") .. "-RANK", true),
+                            ui.label({
+                                text = formatStatTags(state, q) .. "  •  " .. Rpg.formatDaysLabel(q.days, true),
+                                fontSize = 10,
+                                color = t.muted,
+                            }),
+                        }),
+                    }),
+                    ui.row({ key = "dq_off_act_" .. q.id, width = 60, gap = 4, align = "center", justify = "end" }, {
+                        Theme.button(t, {
+                            key = "dq_off_ed_" .. q.id,
+                            glyph = "pencil",
+                            glyphSize = 14,
+                            variant = isEditing and "primary" or "default",
+                            width = 28,
+                            height = 28,
+                            compact = true,
+                            tooltip = "Edit Quest",
+                            onClick = function()
+                                if isEditing then
+                                    clearQuestForm()
+                                    render()
+                                    return
+                                end
+                                questFormOpen = true
+                                editingQuestId = q.id
+                                editingQuestKind = "daily"
+                                questKind = "daily"
+                                questTitle = q.title
+                                questStats = Rpg.itemStats(state, q)
+                                questRank = q.rank or "C"
+                                questDays = Rpg.normalizeDays(q.days)
+                                formSeq = formSeq + 1
+                                activeRevealKey = "quest_form_" .. tostring(formSeq)
+                                render()
+                            end,
+                        }),
+                        Theme.button(t, {
+                            key = "dq_off_del_" .. q.id,
+                            text = "X",
+                            fontSize = 11,
+                            variant = "danger",
+                            width = 28,
+                            height = 28,
+                            compact = true,
+                            tooltip = "Remove Daily Quest",
+                            onClick = function()
+                                Storage.mutate(function(s)
+                                    Rpg.removeDailyQuest(s, q.id)
+                                    return {}
+                                end)
+                                if editingQuestId == q.id then clearQuestForm() end
+                                render()
+                            end,
+                        }),
+                    }),
+                }))
+            end
+            table.insert(nodes, ui.column({ gap = 5 }, offNodes))
+        end
     end
 
     -- One-Off Quests section (shown cleanly whenever you have any, or when adding one)
@@ -831,8 +1042,11 @@ local function buildQuestsTab(state, t)
             }),
             statPickerRow(state, questStats, function(k) questStats = toggleSelectedStat(questStats, k) end, t),
             difficultyPicker(questRank, function(r) questRank = r end, t),
-            ui.row({ gap = 8 }, formButtons),
         }
+        if (editingQuestId and editingQuestKind == "daily") or (not editingQuestId and questKind == "daily") then
+            table.insert(formNodes, daysPicker(questDays, function(d) questDays = toggleDaySelected(questDays, d) end, t))
+        end
+        table.insert(formNodes, ui.row({ gap = 8 }, formButtons))
 
         table.insert(nodes, ui.column({
             key = "quest_form_" .. tostring(formSeq),
@@ -859,6 +1073,7 @@ local function buildQuestsTab(state, t)
                 editingQuestId = nil
                 editingQuestKind = nil
                 questTitle = ""
+                questDays = { 1, 2, 3, 4, 5, 6, 7 }
                 formSeq = formSeq + 1
                 activeRevealKey = "quest_form_" .. tostring(formSeq)
                 render()
@@ -1154,12 +1369,14 @@ local function buildActivityTab(state, t)
         }))
     end
 
-    -- 16 columns x 7 rows of native hoverable ui.box squares
+    -- 16 columns x 7 rows of clickable native squares
     local gridCols = { ui.column({ gap = 4 }, dayLabelNodes) }
     for _, wk in ipairs(hm.weeks) do
         local colBoxes = {}
         for _, cell in ipairs(wk.days) do
+            local isSelected = (not cell.isFuture) and (selectedActivityDay == cell.dateKey)
             local boxProps = {
+                key = "hm_" .. cell.dateKey,
                 width = 18,
                 height = 18,
                 radius = 3,
@@ -1170,17 +1387,30 @@ local function buildActivityTab(state, t)
                 boxProps.border = t.cardBorder
                 boxProps.borderWidth = 1
                 boxProps.opacity = 0.25
+                table.insert(colBoxes, ui.box(boxProps))
             else
                 boxProps.fill = ramp[(cell.level or 0) + 1] or ramp[1]
-                if cell.isToday then
+                if isSelected then
+                    boxProps.border = t.gold
+                    boxProps.borderWidth = 2
+                elseif cell.isToday then
                     boxProps.border = t.accentBright
                     boxProps.borderWidth = 1.5
                 elseif cell.level == 0 then
                     boxProps.border = t.cardBorder
                     boxProps.borderWidth = 1
                 end
+                local dateKey = cell.dateKey
+                boxProps.onClick = function()
+                    if selectedActivityDay == dateKey then
+                        selectedActivityDay = nil
+                    else
+                        selectedActivityDay = dateKey
+                    end
+                    render()
+                end
+                table.insert(colBoxes, ui.column(boxProps, {}))
             end
-            table.insert(colBoxes, ui.box(boxProps))
         end
         table.insert(gridCols, ui.column({ gap = 4 }, colBoxes))
     end
@@ -1201,47 +1431,8 @@ local function buildActivityTab(state, t)
     end
     table.insert(legendBoxes, ui.label({ text = "More", fontSize = 9, color = t.muted }))
 
-    -- Recent Active Days list
-    local recentNodes = {
-        ui.label({ text = "RECENT ACTIVITY", fontSize = 11, fontWeight = "bold", color = t.accent }),
-    }
-    if #hm.recent == 0 then
-        table.insert(recentNodes, ui.label({
-            text = "Complete a quest or habit today to light up your consistency grid.",
-            fontSize = 11,
-            color = t.muted,
-        }))
-    else
-        for _, rec in ipairs(hm.recent) do
-            table.insert(recentNodes, ui.row({
-                fill = t.cardFill,
-                border = t.cardBorder,
-                borderWidth = 1,
-                radius = t.cardRadius,
-                paddingH = 10,
-                paddingV = 6,
-                align = "center",
-                justify = "space_between",
-            }, {
-                ui.label({ text = rec.label, fontSize = 12, fontWeight = "bold", color = t.textBright }),
-                ui.row({ gap = 8, align = "center" }, {
-                    ui.label({
-                        text = tostring(rec.tasks) .. (rec.tasks == 1 and " task" or " tasks"),
-                        fontSize = 11,
-                        color = t.muted,
-                    }),
-                    ui.label({
-                        text = "+" .. tostring(rec.xp) .. " XP",
-                        fontSize = 11,
-                        fontWeight = "bold",
-                        color = rec.cleared and t.gold or t.accent,
-                    }),
-                }),
-            }))
-        end
-    end
-
-    return ui.column({ gap = 8 }, {
+    -- Top 7-Day Stat Breakdown strip (only shown when stat XP was earned in the last 7 days)
+    local activityBlocks = {
         -- Top summary stats row
         ui.row({ gap = 6 }, {
             summaryCard("ACTIVE DAYS", tostring(hm.activeDays), t.accent),
@@ -1268,14 +1459,215 @@ local function buildActivityTab(state, t)
                 ui.row({ gap = 4, align = "start" }, gridCols),
             }),
             ui.row({ justify = "space_between", align = "center" }, {
-                ui.label({ text = "Hover any day for details", fontSize = 9, color = t.muted }),
+                ui.label({ text = "Click any day to inspect", fontSize = 9, color = t.muted }),
                 ui.row({ gap = 4, align = "center" }, legendBoxes),
             }),
         }),
+    }
 
-        -- Recent Active Days Card
-        ui.column({ gap = 6 }, recentNodes),
-    })
+    if #(hm.weekStats or {}) > 0 then
+        local pillNodes = {}
+        for i = 1, math.min(5, #hm.weekStats) do
+            local ws = hm.weekStats[i]
+            table.insert(pillNodes, ui.row({
+                fill = t.cardFill,
+                border = t.cardBorder,
+                borderWidth = 1,
+                radius = t.cardRadius,
+                paddingH = 7,
+                paddingV = 4,
+                gap = 4,
+                align = "center",
+                justify = "center",
+                flexGrow = 1,
+            }, {
+                ui.label({ text = ws.key, fontSize = 10, fontWeight = "bold", color = t.accent }),
+                ui.label({ text = "+" .. tostring(ws.xp), fontSize = 10, color = t.textBright }),
+            }))
+        end
+        table.insert(activityBlocks, ui.column({ gap = 5 }, {
+            ui.label({ text = "LAST 7 DAYS BY STAT", fontSize = 10, fontWeight = "bold", color = t.muted }),
+            ui.row({ gap = 5 }, pillNodes),
+        }))
+    end
+
+    -- Either Selected Day Inspector OR Recent Active Days list
+    local selDay = selectedActivityDay and hm.daysByKey and hm.daysByKey[selectedActivityDay] or nil
+    if selDay then
+        local headerLeft = {
+            ui.label({ text = selDay.fullLabel, fontSize = 12, fontWeight = "bold", color = t.textBright }),
+        }
+        if selDay.cleared then
+            table.insert(headerLeft, ui.label({ text = "DAILY CLEAR", fontSize = 10, fontWeight = "bold", color = t.gold }))
+        end
+
+        local detailChildren = {
+            ui.row({ justify = "space_between", align = "center" }, {
+                ui.row({ gap = 8, align = "center" }, headerLeft),
+                ui.row({ gap = 8, align = "center" }, {
+                    ui.label({
+                        text = "+" .. tostring(selDay.xp) .. " XP",
+                        fontSize = 11,
+                        fontWeight = "bold",
+                        color = selDay.cleared and t.gold or t.accent,
+                    }),
+                    Theme.button(t, {
+                        text = "X",
+                        fontSize = 10,
+                        width = 24,
+                        height = 24,
+                        compact = true,
+                        tooltip = "Back to Recent Activity",
+                        onClick = function()
+                            selectedActivityDay = nil
+                            render()
+                        end,
+                    }),
+                }),
+            }),
+        }
+
+        if #(selDay.stats or {}) > 0 then
+            local dayStatPills = {}
+            for i = 1, math.min(6, #selDay.stats) do
+                local ds = selDay.stats[i]
+                table.insert(dayStatPills, ui.row({
+                    fill = t.cardFill,
+                    border = t.cardBorder,
+                    borderWidth = 1,
+                    radius = t.cardRadius,
+                    paddingH = 6,
+                    paddingV = 3,
+                    gap = 4,
+                    align = "center",
+                }, {
+                    ui.label({ text = ds.key, fontSize = 10, fontWeight = "bold", color = t.accent }),
+                    ui.label({ text = "+" .. tostring(ds.xp), fontSize = 10, color = t.muted }),
+                }))
+            end
+            table.insert(detailChildren, ui.row({ gap = 5 }, dayStatPills))
+        end
+
+        if #(selDay.items or {}) > 0 then
+            for _, it in ipairs(selDay.items) do
+                local prefix = (it.kind == "habit" and (it.count or 1) > 1) and (tostring(it.count) .. "× ") or "✓ "
+                local metaChildren = {}
+                if type(it.rank) == "string" and it.rank ~= "" then
+                    table.insert(metaChildren, Theme.rankPill(t, it.rank, it.rank .. "-RANK", true))
+                end
+                if type(it.stats) == "table" and #it.stats > 0 then
+                    local tags = {}
+                    for _, sk in ipairs(it.stats) do table.insert(tags, "[" .. tostring(sk) .. "]") end
+                    table.insert(metaChildren, ui.label({
+                        text = table.concat(tags, " "),
+                        fontSize = 10,
+                        color = t.accent,
+                    }))
+                end
+                if it.kind == "habit" then
+                    table.insert(metaChildren, ui.label({ text = "•  Habit", fontSize = 10, color = t.muted }))
+                elseif it.kind == "oneoff" then
+                    table.insert(metaChildren, ui.label({ text = "•  One-Off", fontSize = 10, color = t.muted }))
+                end
+
+                local leftCol = {
+                    ui.label({ text = prefix .. tostring(it.title or ""), fontSize = 12, fontWeight = "bold", color = t.textBright }),
+                }
+                if #metaChildren > 0 then
+                    table.insert(leftCol, ui.row({ gap = 5, align = "center" }, metaChildren))
+                end
+
+                table.insert(detailChildren, ui.row({
+                    fill = t.cardFill,
+                    border = t.cardBorder,
+                    borderWidth = 1,
+                    radius = t.cardRadius,
+                    paddingH = 8,
+                    paddingV = 6,
+                    align = "center",
+                    justify = "space_between",
+                    gap = 6,
+                }, {
+                    ui.column({ flexGrow = 1, gap = 3 }, leftCol),
+                    ui.label({
+                        text = "+" .. tostring(it.xp or 0) .. " XP",
+                        fontSize = 11,
+                        fontWeight = "bold",
+                        color = t.accent,
+                    }),
+                }))
+            end
+        elseif selDay.xp > 0 or selDay.tasks > 0 then
+            table.insert(detailChildren, ui.label({
+                text = tostring(selDay.tasks) .. (selDay.tasks == 1 and " task completed." or " tasks completed."),
+                fontSize = 11,
+                color = t.muted,
+            }))
+        else
+            table.insert(detailChildren, ui.label({
+                text = "No activity logged on this day.",
+                fontSize = 11,
+                color = t.muted,
+            }))
+        end
+
+        table.insert(activityBlocks, ui.column({
+            fill = t.cardFillStrong,
+            border = t.accent,
+            borderWidth = 1,
+            radius = t.cardRadius,
+            padding = 10,
+            gap = 6,
+        }, detailChildren))
+    else
+        local recentNodes = {
+            ui.label({ text = "RECENT ACTIVITY", fontSize = 11, fontWeight = "bold", color = t.accent }),
+        }
+        if #hm.recent == 0 then
+            table.insert(recentNodes, ui.label({
+                text = "Complete a quest or habit today to light up your consistency grid.",
+                fontSize = 11,
+                color = t.muted,
+            }))
+        else
+            for _, rec in ipairs(hm.recent) do
+                local recDateKey = rec.dateKey
+                table.insert(recentNodes, ui.row({
+                    fill = t.cardFill,
+                    border = t.cardBorder,
+                    borderWidth = 1,
+                    radius = t.cardRadius,
+                    paddingH = 10,
+                    paddingV = 6,
+                    align = "center",
+                    justify = "space_between",
+                    tooltip = "Click to view details",
+                    onClick = function()
+                        selectedActivityDay = recDateKey
+                        render()
+                    end,
+                }, {
+                    ui.label({ text = rec.label, fontSize = 12, fontWeight = "bold", color = t.textBright }),
+                    ui.row({ gap = 8, align = "center" }, {
+                        ui.label({
+                            text = tostring(rec.tasks) .. (rec.tasks == 1 and " task" or " tasks"),
+                            fontSize = 11,
+                            color = t.muted,
+                        }),
+                        ui.label({
+                            text = "+" .. tostring(rec.xp) .. " XP",
+                            fontSize = 11,
+                            fontWeight = "bold",
+                            color = rec.cleared and t.gold or t.accent,
+                        }),
+                    }),
+                }))
+            end
+        end
+        table.insert(activityBlocks, ui.column({ gap = 6 }, recentNodes))
+    end
+
+    return ui.column({ gap = 8 }, activityBlocks)
 end
 
 render = function()
@@ -1352,4 +1744,5 @@ end
 function onClose()
     clearQuestForm()
     clearHabitForm()
+    selectedActivityDay = nil
 end
