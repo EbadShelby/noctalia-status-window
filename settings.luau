@@ -391,11 +391,31 @@ local function buildGeneralTab(state, t)
     })
 end
 
+local function statDropSlot(slotIdx)
+    return ui.dropZone({
+        key = "st_slot_" .. tostring(slotIdx),
+        accepts = { "stat-def" },
+        value = tostring(slotIdx),
+        height = 6,
+        radius = 4,
+        expandOnDrag = true,
+        hitSlop = 16,
+        onDrop = function(payload, value)
+            if not payload or payload == "" then return end
+            Storage.mutate(function(s)
+                Rpg.reorderStat(s, payload, tonumber(value))
+                return {}
+            end)
+            render()
+        end,
+    }, {})
+end
+
 local function buildStatsTab(state, t)
     local defs = Rpg.getStatDefs(state)
 
-    local listNodes = {}
-    for _, sd in ipairs(defs) do
+    local listNodes = { statDropSlot(1) }
+    for idx, sd in ipairs(defs) do
         local key = sd.key
         local val = state.stats[key] or 1
         local isEditing = (editingKey == key)
@@ -455,13 +475,23 @@ local function buildStatsTab(state, t)
             align = "center",
             justify = "space_between",
         }, {
-            ui.row({ key = "st_info_" .. key, gap = 8, align = "center", flexGrow = 1 }, {
-                ui.label({ text = key, fontSize = 13, fontWeight = "bold", color = t.accent }),
-                ui.label({ text = sd.name, fontSize = 13, color = t.textBright }),
-                ui.label({ text = "Lv." .. tostring(val), fontSize = 11, color = t.muted }),
+            ui.dragSource({
+                key = "st_drag_" .. key,
+                dragType = "stat-def",
+                payload = key,
+                previewAncestor = 1,
+                liftFromLayout = true,
+                flexGrow = 1,
+            }, {
+                ui.row({ key = "st_info_" .. key, gap = 8, align = "center", flexGrow = 1 }, {
+                    ui.label({ text = key, fontSize = 13, fontWeight = "bold", color = t.accent }),
+                    ui.label({ text = sd.name, fontSize = 13, color = t.textBright }),
+                    ui.label({ text = "Lv." .. tostring(val), fontSize = 11, color = t.muted }),
+                }),
             }),
             ui.row({ key = "st_act_" .. key, width = 88, gap = 6, align = "center", justify = "end" }, actionBtns),
         }))
+        table.insert(listNodes, statDropSlot(idx + 1))
     end
 
     local formButtons = {
@@ -552,9 +582,7 @@ local function buildStatsTab(state, t)
         }),
     }
 
-    for _, row in ipairs(listNodes) do
-        table.insert(nodes, row)
-    end
+    table.insert(nodes, ui.column({ gap = 0 }, listNodes))
 
     table.insert(nodes, ui.column({
         fill = t.cardFillStrong,

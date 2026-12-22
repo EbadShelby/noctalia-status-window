@@ -443,6 +443,26 @@ local function submitQuestForm()
     render()
 end
 
+local function dropSlot(keyPrefix, slotIdx, dragType, onReorder)
+    return ui.dropZone({
+        key = keyPrefix .. "_slot_" .. tostring(slotIdx),
+        accepts = { dragType },
+        value = tostring(slotIdx),
+        height = 6,
+        radius = 4,
+        expandOnDrag = true,
+        hitSlop = 16,
+        onDrop = function(payload, value)
+            if not payload or payload == "" then return end
+            Storage.mutate(function(s)
+                onReorder(s, payload, tonumber(value))
+                return {}
+            end)
+            render()
+        end,
+    }, {})
+end
+
 local function buildQuestsTab(state, t)
     local done, total = Rpg.dailyProgress(state)
     local pct = total > 0 and (done / total) or 0
@@ -478,9 +498,12 @@ local function buildQuestsTab(state, t)
     if #state.dailyQuests == 0 then
         table.insert(nodes, ui.label({ text = "No Daily Quests yet. Add one below!", fontSize = 12, color = t.muted }))
     else
-        for _, q in ipairs(state.dailyQuests) do
+        local dailyListNodes = {
+            dropSlot("dq", 1, "daily-quest", Rpg.reorderDailyQuest),
+        }
+        for idx, q in ipairs(state.dailyQuests) do
             local isEditing = (editingQuestId == q.id and editingQuestKind == "daily")
-            table.insert(nodes, ui.row({
+            table.insert(dailyListNodes, ui.row({
                 key = "dq_row_" .. q.id,
                 fill = isEditing and t.cardFillStrong or t.cardFill,
                 border = isEditing and t.accent or t.cardBorder,
@@ -488,7 +511,7 @@ local function buildQuestsTab(state, t)
                 radius = t.cardRadius,
                 paddingH = 8,
                 paddingV = 7,
-                gap = 8,
+                gap = 6,
                 align = "center",
                 justify = "space_between",
             }, {
@@ -506,19 +529,28 @@ local function buildQuestsTab(state, t)
                         render()
                     end,
                 }),
-                ui.column({ key = "dq_info_" .. q.id, flexGrow = 1, gap = 2 }, {
-                    ui.label({
-                        text = q.title,
-                        fontSize = 13,
-                        fontWeight = q.done and "normal" or "bold",
-                        color = q.done and t.muted or t.textBright,
-                    }),
-                    ui.row({ gap = 6, align = "center" }, {
-                        Theme.rankPill(t, q.rank or "D", tostring(q.rank or "D") .. "-RANK", true),
+                ui.dragSource({
+                    key = "dq_drag_" .. q.id,
+                    dragType = "daily-quest",
+                    payload = q.id,
+                    previewAncestor = 1,
+                    liftFromLayout = true,
+                    flexGrow = 1,
+                }, {
+                    ui.column({ key = "dq_info_" .. q.id, flexGrow = 1, gap = 2 }, {
                         ui.label({
-                            text = formatStatTags(state, q),
-                            fontSize = 11,
-                            color = t.accent,
+                            text = q.title,
+                            fontSize = 13,
+                            fontWeight = q.done and "normal" or "bold",
+                            color = q.done and t.muted or t.textBright,
+                        }),
+                        ui.row({ gap = 6, align = "center" }, {
+                            Theme.rankPill(t, q.rank or "D", tostring(q.rank or "D") .. "-RANK", true),
+                            ui.label({
+                                text = formatStatTags(state, q),
+                                fontSize = 11,
+                                color = t.accent,
+                            }),
                         }),
                     }),
                 }),
@@ -563,7 +595,9 @@ local function buildQuestsTab(state, t)
                     }),
                 }),
             }))
+            table.insert(dailyListNodes, dropSlot("dq", idx + 1, "daily-quest", Rpg.reorderDailyQuest))
         end
+        table.insert(nodes, ui.column({ gap = 0 }, dailyListNodes))
     end
 
     -- One-Off Quests section (shown cleanly whenever you have any, or when adding one)
@@ -593,9 +627,12 @@ local function buildQuestsTab(state, t)
             ui.row({ gap = 4 }, headerRight),
         }))
 
-        for _, q in ipairs(oneOffs) do
+        local oneOffListNodes = {
+            dropSlot("oq", 1, "oneoff-quest", Rpg.reorderOneOffQuest),
+        }
+        for idx, q in ipairs(oneOffs) do
             local isEditing = (editingQuestId == q.id and editingQuestKind == "oneoff")
-            table.insert(nodes, ui.row({
+            table.insert(oneOffListNodes, ui.row({
                 key = "oq_row_" .. q.id,
                 fill = isEditing and t.cardFillStrong or t.cardFill,
                 border = isEditing and t.accent or t.cardBorder,
@@ -603,7 +640,7 @@ local function buildQuestsTab(state, t)
                 radius = t.cardRadius,
                 paddingH = 8,
                 paddingV = 7,
-                gap = 8,
+                gap = 6,
                 align = "center",
                 justify = "space_between",
             }, {
@@ -621,19 +658,28 @@ local function buildQuestsTab(state, t)
                         render()
                     end,
                 }),
-                ui.column({ key = "oq_info_" .. q.id, flexGrow = 1, gap = 2 }, {
-                    ui.label({
-                        text = q.title,
-                        fontSize = 13,
-                        fontWeight = q.done and "normal" or "bold",
-                        color = q.done and t.muted or t.textBright,
-                    }),
-                    ui.row({ gap = 6, align = "center" }, {
-                        Theme.rankPill(t, q.rank or "C", tostring(q.rank or "C") .. "-RANK", true),
+                ui.dragSource({
+                    key = "oq_drag_" .. q.id,
+                    dragType = "oneoff-quest",
+                    payload = q.id,
+                    previewAncestor = 1,
+                    liftFromLayout = true,
+                    flexGrow = 1,
+                }, {
+                    ui.column({ key = "oq_info_" .. q.id, flexGrow = 1, gap = 2 }, {
                         ui.label({
-                            text = formatStatTags(state, q) .. "  •  One-Off",
-                            fontSize = 11,
-                            color = t.muted,
+                            text = q.title,
+                            fontSize = 13,
+                            fontWeight = q.done and "normal" or "bold",
+                            color = q.done and t.muted or t.textBright,
+                        }),
+                        ui.row({ gap = 6, align = "center" }, {
+                            Theme.rankPill(t, q.rank or "C", tostring(q.rank or "C") .. "-RANK", true),
+                            ui.label({
+                                text = formatStatTags(state, q) .. "  •  One-Off",
+                                fontSize = 11,
+                                color = t.muted,
+                            }),
                         }),
                     }),
                 }),
@@ -678,7 +724,9 @@ local function buildQuestsTab(state, t)
                     }),
                 }),
             }))
+            table.insert(oneOffListNodes, dropSlot("oq", idx + 1, "oneoff-quest", Rpg.reorderOneOffQuest))
         end
+        table.insert(nodes, ui.column({ gap = 0 }, oneOffListNodes))
     end
 
     -- Add / Edit Quest Form
@@ -791,11 +839,14 @@ local function buildHabitsTab(state, t)
     if #state.habits == 0 then
         table.insert(nodes, ui.label({ text = "No Quick Habits yet. Create one below!", fontSize = 12, color = t.muted }))
     else
-        for _, h in ipairs(state.habits) do
+        local habitListNodes = {
+            dropSlot("hb", 1, "habit", Rpg.reorderHabit),
+        }
+        for idx, h in ipairs(state.habits) do
             local isEditing = (editingHabitId == h.id)
             local canUndo = (h.todayCount or 0) > 0
 
-            table.insert(nodes, ui.row({
+            table.insert(habitListNodes, ui.row({
                 key = "hb_row_" .. h.id,
                 fill = isEditing and t.cardFillStrong or t.cardFill,
                 border = isEditing and t.accent or t.cardBorder,
@@ -803,18 +854,27 @@ local function buildHabitsTab(state, t)
                 radius = t.cardRadius,
                 paddingH = 8,
                 paddingV = 7,
-                gap = 8,
+                gap = 6,
                 align = "center",
                 justify = "space_between",
             }, {
-                ui.column({ key = "hb_info_" .. h.id, flexGrow = 1, gap = 2 }, {
-                    ui.label({ text = h.title, fontSize = 13, fontWeight = "bold", color = t.textBright }),
-                    ui.row({ gap = 6, align = "center" }, {
-                        Theme.rankPill(t, h.rank or "E", tostring(h.rank or "E") .. "-RANK", true),
-                        ui.label({
-                            text = formatStatTags(state, h) .. "  •  Today: " .. tostring(h.todayCount or 0),
-                            fontSize = 11,
-                            color = t.muted,
+                ui.dragSource({
+                    key = "hb_drag_" .. h.id,
+                    dragType = "habit",
+                    payload = h.id,
+                    previewAncestor = 1,
+                    liftFromLayout = true,
+                    flexGrow = 1,
+                }, {
+                    ui.column({ key = "hb_info_" .. h.id, flexGrow = 1, gap = 2 }, {
+                        ui.label({ text = h.title, fontSize = 13, fontWeight = "bold", color = t.textBright }),
+                        ui.row({ gap = 6, align = "center" }, {
+                            Theme.rankPill(t, h.rank or "E", tostring(h.rank or "E") .. "-RANK", true),
+                            ui.label({
+                                text = formatStatTags(state, h) .. "  •  Today: " .. tostring(h.todayCount or 0),
+                                fontSize = 11,
+                                color = t.muted,
+                            }),
                         }),
                     }),
                 }),
@@ -892,7 +952,9 @@ local function buildHabitsTab(state, t)
                     }),
                 }),
             }))
+            table.insert(habitListNodes, dropSlot("hb", idx + 1, "habit", Rpg.reorderHabit))
         end
+        table.insert(nodes, ui.column({ gap = 0 }, habitListNodes))
     end
 
     local formButtons = {

@@ -934,6 +934,46 @@ function Rpg.removeHabit(state, habitId)
     return false
 end
 
+local function moveItemToSlot(list, idField, targetId, targetSlot)
+    if type(list) ~= "table" then return false end
+    local dest = tonumber(targetSlot)
+    if not dest then return false end
+    local fromIdx = nil
+    for i, item in ipairs(list) do
+        if item[idField] == targetId then
+            fromIdx = i
+            break
+        end
+    end
+    if not fromIdx then return false end
+    if dest == fromIdx or dest == fromIdx + 1 then
+        return false
+    end
+    local moved = table.remove(list, fromIdx)
+    if dest > fromIdx then
+        dest = dest - 1
+    end
+    dest = math.max(1, math.min(#list + 1, dest))
+    table.insert(list, dest, moved)
+    return true
+end
+
+function Rpg.reorderDailyQuest(state, questId, targetSlot)
+    return moveItemToSlot(state.dailyQuests, "id", questId, targetSlot)
+end
+
+function Rpg.reorderOneOffQuest(state, questId, targetSlot)
+    return moveItemToSlot(state.oneOffQuests, "id", questId, targetSlot)
+end
+
+function Rpg.reorderHabit(state, habitId, targetSlot)
+    return moveItemToSlot(state.habits, "id", habitId, targetSlot)
+end
+
+function Rpg.reorderStat(state, statKey, targetSlot)
+    return moveItemToSlot(state.statDefs, "key", statKey, targetSlot)
+end
+
 function Rpg.addStat(state, rawKey, rawName)
     local name = trimStr(rawName)
     if name == "" then return false, "Enter a stat name first." end
