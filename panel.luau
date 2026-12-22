@@ -14,13 +14,13 @@ local questKind = "daily" -- "daily" | "oneoff"
 local editingQuestId = nil
 local editingQuestKind = nil
 local questTitle = ""
-local questStat = "DIS"
+local questStats = { "DIS" }
 local questRank = "C"
 
 -- Habit form state (supports adding & editing habits)
 local editingHabitId = nil
 local habitTitle = ""
-local habitStat = "BDY"
+local habitStats = { "BDY" }
 local habitRank = "E"
 
 -- Async radar chart PNG cache state
@@ -112,20 +112,71 @@ local function ensureRadarImage(state, t)
     end)
 end
 
-local function statPickerRow(state, selected, onPick, t)
+local function hasSelectedStat(list, key)
+    for _, k in ipairs(list or {}) do
+        if k == key then return true end
+    end
+    return false
+end
+
+local function toggleSelectedStat(list, key)
+    local out = {}
+    local found = false
+    for _, k in ipairs(list or {}) do
+        if k == key then
+            found = true
+        else
+            table.insert(out, k)
+        end
+    end
+    if found then
+        -- Always keep at least 1 stat selected
+        if #out == 0 then return list end
+        return out
+    else
+        table.insert(out, key)
+        return out
+    end
+end
+
+local function sanitizeSelectedStats(state, list)
+    local out = {}
+    local seen = {}
+    for _, k in ipairs(list or {}) do
+        if Rpg.hasStat(state, k) and not seen[k] then
+            seen[k] = true
+            table.insert(out, k)
+        end
+    end
+    if #out == 0 then
+        table.insert(out, Rpg.firstStatKey(state))
+    end
+    return out
+end
+
+local function formatStatTags(state, item)
+    local tags = {}
+    for _, k in ipairs(Rpg.itemStats(state, item)) do
+        table.insert(tags, "[" .. tostring(k) .. "]")
+    end
+    return table.concat(tags, " ")
+end
+
+local function statPickerRow(state, selectedList, onToggle, t)
     local defs = Rpg.getStatDefs(state)
     local rows = {}
     local current = {}
     for _, sd in ipairs(defs) do
         local key = sd.key
+        local isSel = hasSelectedStat(selectedList, key)
         table.insert(current, Theme.button(t, {
             text = key,
-            tooltip = sd.name,
-            variant = (selected == key) and "primary" or "default",
+            tooltip = sd.name .. (isSel and " (selected — click to toggle)" or " (click to add)"),
+            variant = isSel and "primary" or "default",
             compact = true,
             flexGrow = 1,
             onClick = function()
-                onPick(key)
+                onToggle(key)
                 render()
             end,
         }))
@@ -137,10 +188,22 @@ local function statPickerRow(state, selected, onPick, t)
     if #current > 0 then
         table.insert(rows, ui.row({ gap = 6, align = "center" }, current))
     end
-    if #rows == 1 then
-        return rows[1]
+
+    local selTags = {}
+    for _, k in ipairs(selectedList or {}) do
+        table.insert(selTags, "[" .. tostring(k) .. "]")
     end
-    return ui.column({ gap = 6 }, rows)
+
+    local wrapperChildren = {
+        ui.row({ justify = "space_between", align = "center" }, {
+            ui.label({ text = "STATS (MULTI-SELECT)", fontSize = 10, fontWeight = "bold", color = t.muted }),
+            ui.label({ text = table.concat(selTags, " "), fontSize = 11, fontWeight = "bold", color = t.accent }),
+        }),
+    }
+    for _, r in ipairs(rows) do
+        table.insert(wrapperChildren, r)
+    end
+    return ui.column({ gap = 6 }, wrapperChildren)
 end
 
 local function difficultyPicker(selected, onPick, t)
@@ -360,18 +423,18 @@ local function submitQuestForm()
     if editingQuestId then
         Storage.mutate(function(s)
             if editingQuestKind == "oneoff" then
-                Rpg.updateOneOffQuest(s, editingQuestId, questTitle, questStat, questRank)
+                Rpg.updateOneOffQuest(s, editingQuestId, questTitle, questStats, questRank)
             else
-                Rpg.updateDailyQuest(s, editingQuestId, questTitle, questStat, questRank)
+                Rpg.updateDailyQuest(s, editingQuestId, questTitle, questStats, questRank)
             end
             return {}
         end)
     else
         Storage.mutate(function(s)
             if questKind == "oneoff" then
-                Rpg.addOneOffQuest(s, questTitle, questStat, questRank)
+                Rpg.addOneOffQuest(s, questTitle, questStats, questRank)
             else
-                Rpg.addDailyQuest(s, questTitle, questStat, questRank)
+                Rpg.addDailyQuest(s, questTitle, questStats, questRank)
             end
             return {}
         end)
@@ -453,7 +516,7 @@ local function buildQuestsTab(state, t)
                     ui.row({ gap = 6, align = "center" }, {
                         Theme.rankPill(t, q.rank or "D", tostring(q.rank or "D") .. "-RANK", true),
                         ui.label({
-                            text = "[" .. tostring(q.stat) .. "]",
+                            text = formatStatTags(state, q),
                             fontSize = 11,
                             color = t.accent,
                         }),
@@ -474,7 +537,7 @@ local function buildQuestsTab(state, t)
                             editingQuestKind = "daily"
                             questKind = "daily"
                             questTitle = q.title
-                            questStat = q.stat
+                            questStats = Rpg.itemStats(state, q)
                             questRank = q.rank or "C"
                             formSeq = formSeq + 1
                             render()
@@ -568,7 +631,7 @@ local function buildQuestsTab(state, t)
                     ui.row({ gap = 6, align = "center" }, {
                         Theme.rankPill(t, q.rank or "C", tostring(q.rank or "C") .. "-RANK", true),
                         ui.label({
-                            text = "[" .. tostring(q.stat) .. "]  •  One-Off",
+                            text = formatStatTags(state, q) .. "  •  One-Off",
                             fontSize = 11,
                             color = t.muted,
                         }),
@@ -589,7 +652,7 @@ local function buildQuestsTab(state, t)
                             editingQuestKind = "oneoff"
                             questKind = "oneoff"
                             questTitle = q.title
-                            questStat = q.stat
+                            questStats = Rpg.itemStats(state, q)
                             questRank = q.rank or "C"
                             formSeq = formSeq + 1
                             render()
@@ -681,7 +744,7 @@ local function buildQuestsTab(state, t)
                 submitQuestForm()
             end,
         }),
-        statPickerRow(state, questStat, function(k) questStat = k end, t),
+        statPickerRow(state, questStats, function(k) questStats = toggleSelectedStat(questStats, k) end, t),
         difficultyPicker(questRank, function(r) questRank = r end, t),
         ui.row({ gap = 8 }, formButtons),
     }
@@ -702,12 +765,12 @@ local function submitHabitForm()
     if habitTitle == "" then return end
     if editingHabitId then
         Storage.mutate(function(s)
-            Rpg.updateHabit(s, editingHabitId, habitTitle, habitStat, habitRank)
+            Rpg.updateHabit(s, editingHabitId, habitTitle, habitStats, habitRank)
             return {}
         end)
     else
         Storage.mutate(function(s)
-            Rpg.addHabit(s, habitTitle, habitStat, habitRank)
+            Rpg.addHabit(s, habitTitle, habitStats, habitRank)
             return {}
         end)
     end
@@ -749,7 +812,7 @@ local function buildHabitsTab(state, t)
                     ui.row({ gap = 6, align = "center" }, {
                         Theme.rankPill(t, h.rank or "E", tostring(h.rank or "E") .. "-RANK", true),
                         ui.label({
-                            text = "[" .. tostring(h.stat) .. "]  •  Today: " .. tostring(h.todayCount or 0),
+                            text = formatStatTags(state, h) .. "  •  Today: " .. tostring(h.todayCount or 0),
                             fontSize = 11,
                             color = t.muted,
                         }),
@@ -803,7 +866,7 @@ local function buildHabitsTab(state, t)
                         onClick = function()
                             editingHabitId = h.id
                             habitTitle = h.title
-                            habitStat = h.stat
+                            habitStats = Rpg.itemStats(state, h)
                             habitRank = h.rank or "E"
                             formSeq = formSeq + 1
                             render()
@@ -875,7 +938,7 @@ local function buildHabitsTab(state, t)
                 submitHabitForm()
             end,
         }),
-        statPickerRow(state, habitStat, function(k) habitStat = k end, t),
+        statPickerRow(state, habitStats, function(k) habitStats = toggleSelectedStat(habitStats, k) end, t),
         difficultyPicker(habitRank, function(r) habitRank = r end, t),
         ui.row({ gap = 8 }, formButtons),
     }))
@@ -1052,8 +1115,8 @@ end
 render = function()
     local state = Storage.load()
     local t = Theme.get(state)
-    if not Rpg.hasStat(state, questStat) then questStat = Rpg.firstStatKey(state) end
-    if not Rpg.hasStat(state, habitStat) then habitStat = Rpg.firstStatKey(state) end
+    questStats = sanitizeSelectedStats(state, questStats)
+    habitStats = sanitizeSelectedStats(state, habitStats)
 
     -- Always pre-render radar in background when stats/theme change so switching to STATUS has 0ms lag
     ensureRadarImage(state, t)

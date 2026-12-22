@@ -184,16 +184,16 @@ function Rpg.defaultState()
         lastResetDate = today,
         dailyBonusClaimed = false,
         dailyQuests = {
-            { id = "dq_1", title = "Physical Training (20m)",   stat = "BDY", rank = "C", xp = 35, done = false },
-            { id = "dq_2", title = "Deep Study / Coding (45m)", stat = "SKL", rank = "C", xp = 35, done = false },
-            { id = "dq_3", title = "Hydrate & Sleep on Time",   stat = "BDY", rank = "D", xp = 20, done = false },
+            { id = "dq_1", title = "Physical Training (20m)",   stats = { "BDY" },        rank = "C", xp = 35, done = false },
+            { id = "dq_2", title = "Deep Study / Coding (45m)", stats = { "MND", "SKL" }, rank = "C", xp = 35, done = false },
+            { id = "dq_3", title = "Hydrate & Sleep on Time",   stats = { "BDY" },        rank = "D", xp = 20, done = false },
         },
         oneOffQuests = {},
         habits = {
-            { id = "hb_1", title = "+10 Pushups",     stat = "BDY", rank = "E", xp = 10, todayCount = 0, totalCount = 0 },
-            { id = "hb_2", title = "+25m Focus",      stat = "DIS", rank = "D", xp = 20, todayCount = 0, totalCount = 0 },
-            { id = "hb_3", title = "+1 Glass Water",  stat = "BDY", rank = "E", xp = 10, todayCount = 0, totalCount = 0 },
-            { id = "hb_4", title = "+15m Reading",    stat = "MND", rank = "E", xp = 10, todayCount = 0, totalCount = 0 },
+            { id = "hb_1", title = "+10 Pushups",     stats = { "BDY" }, rank = "E", xp = 10, todayCount = 0, totalCount = 0 },
+            { id = "hb_2", title = "+25m Focus",      stats = { "DIS" }, rank = "D", xp = 20, todayCount = 0, totalCount = 0 },
+            { id = "hb_3", title = "+1 Glass Water",  stats = { "BDY" }, rank = "E", xp = 10, todayCount = 0, totalCount = 0 },
+            { id = "hb_4", title = "+15m Reading",    stats = { "MND" }, rank = "E", xp = 10, todayCount = 0, totalCount = 0 },
         },
     }
 end
@@ -291,13 +291,39 @@ function Rpg.ensureSchema(state)
     if type(state.oneOffQuests) ~= "table" then state.oneOffQuests = {} end
     if type(state.habits) ~= "table" then state.habits = {} end
 
+    local function normalizeStatList(rawStats, legacyStat)
+        local out = {}
+        local seen = {}
+        local source = {}
+        if type(rawStats) == "table" and #rawStats > 0 then
+            source = rawStats
+        elseif type(legacyStat) == "string" and legacyStat ~= "" then
+            source = { legacyStat }
+        end
+        for _, k in ipairs(source) do
+            local mapped = k
+            if Rpg.LEGACY_STAT_MAP[mapped] and Rpg.hasStat(state, Rpg.LEGACY_STAT_MAP[mapped]) then
+                mapped = Rpg.LEGACY_STAT_MAP[mapped]
+                migrated = true
+            end
+            if Rpg.hasStat(state, mapped) and not seen[mapped] then
+                seen[mapped] = true
+                table.insert(out, mapped)
+            end
+        end
+        if #out == 0 then
+            table.insert(out, fallbackKey)
+            migrated = true
+        end
+        return out
+    end
+
     local function normalizeList(list)
         for _, item in ipairs(list) do
-            if Rpg.LEGACY_STAT_MAP[item.stat] and Rpg.hasStat(state, Rpg.LEGACY_STAT_MAP[item.stat]) then
-                item.stat = Rpg.LEGACY_STAT_MAP[item.stat]
-                migrated = true
-            elseif not Rpg.hasStat(state, item.stat) then
-                item.stat = fallbackKey
+            local hadStatsTable = (type(item.stats) == "table" and #item.stats > 0)
+            item.stats = normalizeStatList(item.stats, item.stat)
+            item.stat = item.stats[1]
+            if not hadStatsTable then
                 migrated = true
             end
             if not item.rank or not Rpg.DIFFICULTY_XP[item.rank] then
@@ -456,20 +482,58 @@ function Rpg.buildHeatmapData(state, numWeeks)
     }
 end
 
+function Rpg.itemStats(state, item)
+    local out = {}
+    local seen = {}
+    if type(item) == "table" then
+        local src = (type(item.stats) == "table" and #item.stats > 0) and item.stats or (item.stat and { item.stat } or {})
+        for _, k in ipairs(src) do
+            if Rpg.hasStat(state, k) and not seen[k] then
+                seen[k] = true
+                table.insert(out, k)
+            end
+        end
+    end
+    if #out == 0 then
+        table.insert(out, Rpg.firstStatKey(state))
+    end
+    return out
+end
+
+function Rpg.statShareXp(totalXp, statCount)
+    local n = math.max(1, statCount or 1)
+    return math.max(1, math.floor((totalXp / n) + 0.5))
+end
+
 -- Award XP and direct stat growth from completed tasks/habits.
+-- statKeys may be a single stat string OR an array of stat strings (XP split equally across selected stats).
 -- Every 30 stat-XP earned on a stat raises that stat by +1 automatically.
-function Rpg.grantReward(state, xpAmount, statKey, directStatPoints)
+function Rpg.grantReward(state, xpAmount, statKeys, directStatPoints, perStatXpOverride)
     local events = {}
     local gainedXp = math.max(0, math.floor(xpAmount or 0))
 
-    if statKey and state.stats[statKey] ~= nil then
+    local keys = {}
+    if type(statKeys) == "table" then
+        for _, k in ipairs(statKeys) do
+            if state.stats[k] ~= nil then table.insert(keys, k) end
+        end
+    elseif type(statKeys) == "string" and state.stats[statKeys] ~= nil then
+        table.insert(keys, statKeys)
+    end
+
+    if #keys > 0 then
         if directStatPoints and directStatPoints > 0 then
-            state.stats[statKey] = state.stats[statKey] + directStatPoints
+            for _, k in ipairs(keys) do
+                state.stats[k] = state.stats[k] + directStatPoints
+            end
         elseif gainedXp > 0 then
-            state.statProgress[statKey] = (state.statProgress[statKey] or 0) + gainedXp
-            while state.statProgress[statKey] >= 30 do
-                state.statProgress[statKey] = state.statProgress[statKey] - 30
-                state.stats[statKey] = state.stats[statKey] + 1
+            local share = perStatXpOverride or Rpg.statShareXp(gainedXp, #keys)
+            for _, k in ipairs(keys) do
+                state.statProgress[k] = (state.statProgress[k] or 0) + share
+                while state.statProgress[k] >= 30 do
+                    state.statProgress[k] = state.statProgress[k] - 30
+                    state.stats[k] = state.stats[k] + 1
+                end
             end
         end
     end
@@ -508,21 +572,35 @@ function Rpg.grantReward(state, xpAmount, statKey, directStatPoints)
 end
 
 -- Exact mathematical inverse of grantReward: cleanly subtracts XP, rolls back level-ups,
--- and subtracts stat XP / stat points down to the baseline (Level 1, Stat 1).
-function Rpg.revokeReward(state, xpAmount, statKey, directStatPoints)
+-- and subtracts stat XP / stat points across single or multiple stats down to baseline (Level 1, Stat 1).
+function Rpg.revokeReward(state, xpAmount, statKeys, directStatPoints, perStatXpOverride)
     local lostXp = math.max(0, math.floor(xpAmount or 0))
 
-    if statKey and state.stats[statKey] ~= nil then
+    local keys = {}
+    if type(statKeys) == "table" then
+        for _, k in ipairs(statKeys) do
+            if state.stats[k] ~= nil then table.insert(keys, k) end
+        end
+    elseif type(statKeys) == "string" and state.stats[statKeys] ~= nil then
+        table.insert(keys, statKeys)
+    end
+
+    if #keys > 0 then
         if directStatPoints and directStatPoints > 0 then
-            state.stats[statKey] = math.max(1, (state.stats[statKey] or 1) - directStatPoints)
-        elseif lostXp > 0 then
-            state.statProgress[statKey] = (state.statProgress[statKey] or 0) - lostXp
-            while state.statProgress[statKey] < 0 and (state.stats[statKey] or 1) > 1 do
-                state.stats[statKey] = state.stats[statKey] - 1
-                state.statProgress[statKey] = state.statProgress[statKey] + 30
+            for _, k in ipairs(keys) do
+                state.stats[k] = math.max(1, (state.stats[k] or 1) - directStatPoints)
             end
-            if state.statProgress[statKey] < 0 then
-                state.statProgress[statKey] = 0
+        elseif lostXp > 0 then
+            local share = perStatXpOverride or Rpg.statShareXp(lostXp, #keys)
+            for _, k in ipairs(keys) do
+                state.statProgress[k] = (state.statProgress[k] or 0) - share
+                while state.statProgress[k] < 0 and (state.stats[k] or 1) > 1 do
+                    state.stats[k] = state.stats[k] - 1
+                    state.statProgress[k] = state.statProgress[k] + 30
+                end
+                if state.statProgress[k] < 0 then
+                    state.statProgress[k] = 0
+                end
             end
         end
     end
@@ -557,22 +635,27 @@ function Rpg.toggleDailyQuest(state, questId)
                 end
                 if q.claimedToday ~= false then
                     local revXp = q.awardedXp or Rpg.xpForDifficulty(q.rank)
-                    local revStat = q.awardedStat or q.stat
-                    Rpg.revokeReward(state, revXp, revStat)
+                    local revStats = q.awardedStats or Rpg.itemStats(state, q)
+                    Rpg.revokeReward(state, revXp, revStats, nil, q.awardedStatXp)
                     Rpg.recordActivity(state, 0, -1, nil)
                 end
                 q.claimedToday = false
                 q.awardedXp = nil
                 q.awardedStat = nil
+                q.awardedStats = nil
+                q.awardedStatXp = nil
                 return events, false
             end
 
             q.done = true
             local xpGain = Rpg.xpForDifficulty(q.rank)
+            local targetStats = Rpg.itemStats(state, q)
+            local shareXp = Rpg.statShareXp(xpGain, #targetStats)
             q.claimedToday = true
             q.awardedXp = xpGain
-            q.awardedStat = q.stat
-            local evs = Rpg.grantReward(state, xpGain, q.stat)
+            q.awardedStats = targetStats
+            q.awardedStatXp = shareXp
+            local evs = Rpg.grantReward(state, xpGain, targetStats, nil, shareXp)
             Rpg.recordActivity(state, 0, 1, nil)
             for _, e in ipairs(evs) do table.insert(events, e) end
 
@@ -616,21 +699,26 @@ function Rpg.toggleOneOffQuest(state, questId)
                 q.done = false
                 if q.claimedToday ~= false then
                     local revXp = q.awardedXp or Rpg.xpForDifficulty(q.rank)
-                    local revStat = q.awardedStat or q.stat
-                    Rpg.revokeReward(state, revXp, revStat)
+                    local revStats = q.awardedStats or Rpg.itemStats(state, q)
+                    Rpg.revokeReward(state, revXp, revStats, nil, q.awardedStatXp)
                     Rpg.recordActivity(state, 0, -1, nil)
                 end
                 q.claimedToday = false
                 q.awardedXp = nil
                 q.awardedStat = nil
+                q.awardedStats = nil
+                q.awardedStatXp = nil
                 return events, false
             end
             q.done = true
             local xpGain = Rpg.xpForDifficulty(q.rank)
+            local targetStats = Rpg.itemStats(state, q)
+            local shareXp = Rpg.statShareXp(xpGain, #targetStats)
             q.claimedToday = true
             q.awardedXp = xpGain
-            q.awardedStat = q.stat
-            local evs = Rpg.grantReward(state, xpGain, q.stat)
+            q.awardedStats = targetStats
+            q.awardedStatXp = shareXp
+            local evs = Rpg.grantReward(state, xpGain, targetStats, nil, shareXp)
             Rpg.recordActivity(state, 0, 1, nil)
             for _, e in ipairs(evs) do table.insert(events, e) end
             return events, true
@@ -645,7 +733,10 @@ function Rpg.triggerHabit(state, habitId)
         if h.id == habitId then
             h.todayCount = (h.todayCount or 0) + 1
             h.totalCount = (h.totalCount or 0) + 1
-            local evs = Rpg.grantReward(state, Rpg.xpForDifficulty(h.rank), h.stat)
+            local xpGain = Rpg.xpForDifficulty(h.rank)
+            local targetStats = Rpg.itemStats(state, h)
+            local shareXp = Rpg.statShareXp(xpGain, #targetStats)
+            local evs = Rpg.grantReward(state, xpGain, targetStats, nil, shareXp)
             Rpg.recordActivity(state, 0, 1, nil)
             for _, e in ipairs(evs) do table.insert(events, e) end
             return events, true
@@ -662,7 +753,10 @@ function Rpg.undoHabit(state, habitId)
             end
             h.todayCount = h.todayCount - 1
             h.totalCount = math.max(0, (h.totalCount or 0) - 1)
-            Rpg.revokeReward(state, Rpg.xpForDifficulty(h.rank), h.stat)
+            local xpLoss = Rpg.xpForDifficulty(h.rank)
+            local targetStats = Rpg.itemStats(state, h)
+            local shareXp = Rpg.statShareXp(xpLoss, #targetStats)
+            Rpg.revokeReward(state, xpLoss, targetStats, nil, shareXp)
             Rpg.recordActivity(state, 0, -1, nil)
             return true
         end
@@ -674,14 +768,32 @@ local function trimStr(s)
     return string.gsub(tostring(s or ""), "^%s*(.-)%s*$", "%1")
 end
 
-function Rpg.addDailyQuest(state, title, statKey, rank)
+local function cleanStatSelection(state, statInput)
+    local out = {}
+    local seen = {}
+    local src = type(statInput) == "table" and statInput or (statInput and { statInput } or {})
+    for _, k in ipairs(src) do
+        if Rpg.hasStat(state, k) and not seen[k] then
+            seen[k] = true
+            table.insert(out, k)
+        end
+    end
+    if #out == 0 then
+        table.insert(out, Rpg.firstStatKey(state))
+    end
+    return out
+end
+
+function Rpg.addDailyQuest(state, title, statInput, rank)
     local clean = trimStr(title)
     if clean == "" then return false end
     local r = Rpg.DIFFICULTY_XP[rank] and rank or "C"
+    local chosen = cleanStatSelection(state, statInput)
     table.insert(state.dailyQuests, {
         id = Rpg.nextId(state, "dq"),
         title = clean,
-        stat = Rpg.hasStat(state, statKey) and statKey or Rpg.firstStatKey(state),
+        stats = chosen,
+        stat = chosen[1],
         rank = r,
         xp = Rpg.xpForDifficulty(r),
         done = false,
@@ -689,14 +801,16 @@ function Rpg.addDailyQuest(state, title, statKey, rank)
     return true
 end
 
-function Rpg.updateDailyQuest(state, questId, title, statKey, rank)
+function Rpg.updateDailyQuest(state, questId, title, statInput, rank)
     local clean = trimStr(title)
     if clean == "" then return false end
     local r = Rpg.DIFFICULTY_XP[rank] and rank or "C"
+    local chosen = cleanStatSelection(state, statInput)
     for _, q in ipairs(state.dailyQuests) do
         if q.id == questId then
             q.title = clean
-            q.stat = Rpg.hasStat(state, statKey) and statKey or q.stat
+            q.stats = chosen
+            q.stat = chosen[1]
             q.rank = r
             q.xp = Rpg.xpForDifficulty(r)
             return true
@@ -715,14 +829,16 @@ function Rpg.removeDailyQuest(state, questId)
     return false
 end
 
-function Rpg.addOneOffQuest(state, title, statKey, rank)
+function Rpg.addOneOffQuest(state, title, statInput, rank)
     local clean = trimStr(title)
     if clean == "" then return false end
     local r = Rpg.DIFFICULTY_XP[rank] and rank or "C"
+    local chosen = cleanStatSelection(state, statInput)
     table.insert(state.oneOffQuests, {
         id = Rpg.nextId(state, "oq"),
         title = clean,
-        stat = Rpg.hasStat(state, statKey) and statKey or Rpg.firstStatKey(state),
+        stats = chosen,
+        stat = chosen[1],
         rank = r,
         xp = Rpg.xpForDifficulty(r),
         done = false,
@@ -730,14 +846,16 @@ function Rpg.addOneOffQuest(state, title, statKey, rank)
     return true
 end
 
-function Rpg.updateOneOffQuest(state, questId, title, statKey, rank)
+function Rpg.updateOneOffQuest(state, questId, title, statInput, rank)
     local clean = trimStr(title)
     if clean == "" then return false end
     local r = Rpg.DIFFICULTY_XP[rank] and rank or "C"
+    local chosen = cleanStatSelection(state, statInput)
     for _, q in ipairs(state.oneOffQuests) do
         if q.id == questId then
             q.title = clean
-            q.stat = Rpg.hasStat(state, statKey) and statKey or q.stat
+            q.stats = chosen
+            q.stat = chosen[1]
             q.rank = r
             q.xp = Rpg.xpForDifficulty(r)
             return true
@@ -770,14 +888,16 @@ function Rpg.clearCompletedOneOffs(state)
     return removed
 end
 
-function Rpg.addHabit(state, title, statKey, rank)
+function Rpg.addHabit(state, title, statInput, rank)
     local clean = trimStr(title)
     if clean == "" then return false end
     local r = Rpg.DIFFICULTY_XP[rank] and rank or "E"
+    local chosen = cleanStatSelection(state, statInput)
     table.insert(state.habits, {
         id = Rpg.nextId(state, "hb"),
         title = clean,
-        stat = Rpg.hasStat(state, statKey) and statKey or Rpg.firstStatKey(state),
+        stats = chosen,
+        stat = chosen[1],
         rank = r,
         xp = Rpg.xpForDifficulty(r),
         todayCount = 0,
@@ -786,14 +906,16 @@ function Rpg.addHabit(state, title, statKey, rank)
     return true
 end
 
-function Rpg.updateHabit(state, habitId, title, statKey, rank)
+function Rpg.updateHabit(state, habitId, title, statInput, rank)
     local clean = trimStr(title)
     if clean == "" then return false end
     local r = Rpg.DIFFICULTY_XP[rank] and rank or "E"
+    local chosen = cleanStatSelection(state, statInput)
     for _, h in ipairs(state.habits) do
         if h.id == habitId then
             h.title = clean
-            h.stat = Rpg.hasStat(state, statKey) and statKey or h.stat
+            h.stats = chosen
+            h.stat = chosen[1]
             h.rank = r
             h.xp = Rpg.xpForDifficulty(r)
             return true
@@ -862,7 +984,19 @@ function Rpg.updateStat(state, oldKey, newRawKey, newRawName)
         end
         for _, list in ipairs({ state.dailyQuests, state.oneOffQuests, state.habits }) do
             for _, item in ipairs(list or {}) do
-                if item.stat == oldKey then item.stat = newKey end
+                local rawStats = (type(item.stats) == "table" and #item.stats > 0) and item.stats or (item.stat and { item.stat } or {})
+                local updated = {}
+                local seen = {}
+                for _, k in ipairs(rawStats) do
+                    local nk = (k == oldKey) and newKey or k
+                    if Rpg.hasStat(state, nk) and not seen[nk] then
+                        seen[nk] = true
+                        table.insert(updated, nk)
+                    end
+                end
+                if #updated == 0 then table.insert(updated, newKey) end
+                item.stats = updated
+                item.stat = updated[1]
             end
         end
     end
@@ -888,7 +1022,15 @@ function Rpg.removeStat(state, key)
     local fallback = Rpg.firstStatKey(state)
     for _, list in ipairs({ state.dailyQuests, state.oneOffQuests, state.habits }) do
         for _, item in ipairs(list or {}) do
-            if item.stat == key then item.stat = fallback end
+            local kept = {}
+            for _, k in ipairs(item.stats or { item.stat }) do
+                if k ~= key and Rpg.hasStat(state, k) then
+                    table.insert(kept, k)
+                end
+            end
+            if #kept == 0 then table.insert(kept, fallback) end
+            item.stats = kept
+            item.stat = kept[1]
         end
     end
     return true, "Removed [" .. key .. "]"
@@ -908,7 +1050,15 @@ function Rpg.resetDefaultStats(state)
     local fallback = Rpg.firstStatKey(state)
     for _, list in ipairs({ state.dailyQuests, state.oneOffQuests, state.habits }) do
         for _, item in ipairs(list or {}) do
-            if not Rpg.hasStat(state, item.stat) then item.stat = fallback end
+            local kept = {}
+            for _, k in ipairs(item.stats or { item.stat }) do
+                if Rpg.hasStat(state, k) then
+                    table.insert(kept, k)
+                end
+            end
+            if #kept == 0 then table.insert(kept, fallback) end
+            item.stats = kept
+            item.stat = kept[1]
         end
     end
     Rpg.snapshotWeekBaseline(state)
