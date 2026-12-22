@@ -10,6 +10,7 @@ local activeTab = "status"
 
 -- Quest form state (supports adding & editing both Daily and One-Off quests)
 local formSeq = 1
+local questFormOpen = false
 local questKind = "daily" -- "daily" | "oneoff"
 local editingQuestId = nil
 local editingQuestKind = nil
@@ -18,10 +19,14 @@ local questStats = { "DIS" }
 local questRank = "C"
 
 -- Habit form state (supports adding & editing habits)
+local habitFormOpen = false
 local editingHabitId = nil
 local habitTitle = ""
 local habitStats = { "BDY" }
 local habitRank = "E"
+
+-- One-shot scroll reveal target when expanding/editing a form
+local activeRevealKey = nil
 
 -- Async radar chart PNG cache state
 local radarSeq = 0
@@ -32,15 +37,19 @@ local pendingRadarSig = nil
 local render -- forward declaration
 
 local function clearQuestForm()
+    questFormOpen = false
     editingQuestId = nil
     editingQuestKind = nil
     questTitle = ""
+    activeRevealKey = nil
     formSeq = formSeq + 1
 end
 
 local function clearHabitForm()
+    habitFormOpen = false
     editingHabitId = nil
     habitTitle = ""
+    activeRevealKey = nil
     formSeq = formSeq + 1
 end
 
@@ -565,6 +574,12 @@ local function buildQuestsTab(state, t)
                         compact = true,
                         tooltip = "Edit Quest",
                         onClick = function()
+                            if isEditing then
+                                clearQuestForm()
+                                render()
+                                return
+                            end
+                            questFormOpen = true
                             editingQuestId = q.id
                             editingQuestKind = "daily"
                             questKind = "daily"
@@ -572,6 +587,7 @@ local function buildQuestsTab(state, t)
                             questStats = Rpg.itemStats(state, q)
                             questRank = q.rank or "C"
                             formSeq = formSeq + 1
+                            activeRevealKey = "quest_form_" .. tostring(formSeq)
                             render()
                         end,
                     }),
@@ -694,6 +710,12 @@ local function buildQuestsTab(state, t)
                         compact = true,
                         tooltip = "Edit Quest",
                         onClick = function()
+                            if isEditing then
+                                clearQuestForm()
+                                render()
+                                return
+                            end
+                            questFormOpen = true
                             editingQuestId = q.id
                             editingQuestKind = "oneoff"
                             questKind = "oneoff"
@@ -701,6 +723,7 @@ local function buildQuestsTab(state, t)
                             questStats = Rpg.itemStats(state, q)
                             questRank = q.rank or "C"
                             formSeq = formSeq + 1
+                            activeRevealKey = "quest_form_" .. tostring(formSeq)
                             render()
                         end,
                     }),
@@ -729,82 +752,112 @@ local function buildQuestsTab(state, t)
         table.insert(nodes, ui.column({ gap = 0 }, oneOffListNodes))
     end
 
-    -- Add / Edit Quest Form
-    local formButtons = {
-        Theme.button(t, {
-            text = editingQuestId and "Save Changes" or (questKind == "oneoff" and "Add One-Off Quest" or "Add Daily Quest"),
-            variant = "primary",
-            flexGrow = 1,
-            onClick = submitQuestForm,
-        }),
-    }
-    if editingQuestId then
-        table.insert(formButtons, Theme.button(t, {
-            text = "Cancel",
-            width = 76,
+    -- Add / Edit Quest Form (collapsed into a single input bar until clicked or editing)
+    if questFormOpen or editingQuestId then
+        local formButtons = {
+            Theme.button(t, {
+                text = editingQuestId and "Save Changes" or (questKind == "oneoff" and "Add One-Off Quest" or "Add Daily Quest"),
+                variant = "primary",
+                flexGrow = 1,
+                onClick = submitQuestForm,
+            }),
+            Theme.button(t, {
+                text = "Cancel",
+                width = 76,
+                onClick = function()
+                    clearQuestForm()
+                    render()
+                end,
+            }),
+        }
+
+        local formNodes = {
+            ui.row({ justify = "space_between", align = "center" }, {
+                ui.label({
+                    text = editingQuestId and "EDIT QUEST" or "+ NEW QUEST",
+                    fontSize = 12,
+                    fontWeight = "bold",
+                    color = t.accent,
+                }),
+                not editingQuestId and ui.row({ gap = 5 }, {
+                    Theme.button(t, {
+                        text = "Daily",
+                        variant = (questKind == "daily") and "primary" or "default",
+                        compact = true,
+                        onClick = function()
+                            questKind = "daily"
+                            render()
+                        end,
+                    }),
+                    Theme.button(t, {
+                        text = "One-Off",
+                        variant = (questKind == "oneoff") and "primary" or "default",
+                        compact = true,
+                        onClick = function()
+                            questKind = "oneoff"
+                            render()
+                        end,
+                    }),
+                }) or ui.label({
+                    text = (editingQuestKind == "oneoff") and "One-Off" or "Daily",
+                    fontSize = 11,
+                    color = t.muted,
+                }),
+            }),
+            Theme.input(t, {
+                key = "quest_title_" .. tostring(formSeq),
+                value = questTitle,
+                focus = true,
+                placeholder = (questKind == "oneoff") and "e.g., Ship PR, Finish assignment..." or "e.g., Workout 30m, Read 20 pages...",
+                onChange = function(v) questTitle = v end,
+                onSubmit = function(v)
+                    questTitle = v
+                    submitQuestForm()
+                end,
+            }),
+            statPickerRow(state, questStats, function(k) questStats = toggleSelectedStat(questStats, k) end, t),
+            difficultyPicker(questRank, function(r) questRank = r end, t),
+            ui.row({ gap = 8 }, formButtons),
+        }
+
+        table.insert(nodes, ui.column({
+            key = "quest_form_" .. tostring(formSeq),
+            fill = t.cardFillStrong,
+            border = editingQuestId and t.accent or t.cardBorder,
+            borderWidth = 1,
+            radius = t.cardRadius,
+            padding = 12,
+            gap = 8,
+        }, formNodes))
+    else
+        table.insert(nodes, ui.row({
+            key = "quest_add_trigger",
+            fill = t.inputFill,
+            border = t.inputBorder,
+            borderWidth = 1,
+            radius = t.cardRadius,
+            paddingH = 12,
+            paddingV = 9,
+            gap = 8,
+            align = "center",
             onClick = function()
-                clearQuestForm()
+                questFormOpen = true
+                editingQuestId = nil
+                editingQuestKind = nil
+                questTitle = ""
+                formSeq = formSeq + 1
+                activeRevealKey = "quest_form_" .. tostring(formSeq)
                 render()
             end,
-        }))
-    end
-
-    local formNodes = {
-        ui.row({ justify = "space_between", align = "center" }, {
+        }, {
+            ui.glyph({ name = "plus", size = 14, color = t.accent }),
             ui.label({
-                text = editingQuestId and "EDIT QUEST" or "+ NEW QUEST",
+                text = "Add a new quest...",
                 fontSize = 12,
-                fontWeight = "bold",
-                color = t.accent,
-            }),
-            not editingQuestId and ui.row({ gap = 5 }, {
-                Theme.button(t, {
-                    text = "Daily",
-                    variant = (questKind == "daily") and "primary" or "default",
-                    compact = true,
-                    onClick = function()
-                        questKind = "daily"
-                        render()
-                    end,
-                }),
-                Theme.button(t, {
-                    text = "One-Off",
-                    variant = (questKind == "oneoff") and "primary" or "default",
-                    compact = true,
-                    onClick = function()
-                        questKind = "oneoff"
-                        render()
-                    end,
-                }),
-            }) or ui.label({
-                text = (editingQuestKind == "oneoff") and "One-Off" or "Daily",
-                fontSize = 11,
                 color = t.muted,
             }),
-        }),
-        Theme.input(t, {
-            key = "quest_title_" .. tostring(formSeq),
-            value = questTitle,
-            placeholder = (questKind == "oneoff") and "e.g., Ship PR, Finish assignment..." or "e.g., Workout 30m, Read 20 pages...",
-            onChange = function(v) questTitle = v end,
-            onSubmit = function(v)
-                questTitle = v
-                submitQuestForm()
-            end,
-        }),
-        statPickerRow(state, questStats, function(k) questStats = toggleSelectedStat(questStats, k) end, t),
-        difficultyPicker(questRank, function(r) questRank = r end, t),
-        ui.row({ gap = 8 }, formButtons),
-    }
-
-    table.insert(nodes, ui.column({
-        fill = t.cardFillStrong,
-        border = editingQuestId and t.accent or t.cardBorder,
-        borderWidth = 1,
-        radius = t.cardRadius,
-        padding = 12,
-        gap = 8,
-    }, formNodes))
+        }))
+    end
 
     return ui.column({ gap = 8 }, nodes)
 end
@@ -924,11 +977,18 @@ local function buildHabitsTab(state, t)
                         compact = true,
                         tooltip = "Edit Habit",
                         onClick = function()
+                            if isEditing then
+                                clearHabitForm()
+                                render()
+                                return
+                            end
+                            habitFormOpen = true
                             editingHabitId = h.id
                             habitTitle = h.title
                             habitStats = Rpg.itemStats(state, h)
                             habitRank = h.rank or "E"
                             formSeq = formSeq + 1
+                            activeRevealKey = "habit_form_" .. tostring(formSeq)
                             render()
                         end,
                     }),
@@ -957,53 +1017,83 @@ local function buildHabitsTab(state, t)
         table.insert(nodes, ui.column({ gap = 0 }, habitListNodes))
     end
 
-    local formButtons = {
-        Theme.button(t, {
-            text = editingHabitId and "Save Changes" or "Add Quick Habit",
-            variant = "primary",
-            flexGrow = 1,
-            onClick = submitHabitForm,
-        }),
-    }
-    if editingHabitId then
-        table.insert(formButtons, Theme.button(t, {
-            text = "Cancel",
-            width = 76,
+    -- Add / Edit Habit Form (collapsed into a single input bar until clicked or editing)
+    if habitFormOpen or editingHabitId then
+        local formButtons = {
+            Theme.button(t, {
+                text = editingHabitId and "Save Changes" or "Add Quick Habit",
+                variant = "primary",
+                flexGrow = 1,
+                onClick = submitHabitForm,
+            }),
+            Theme.button(t, {
+                text = "Cancel",
+                width = 76,
+                onClick = function()
+                    clearHabitForm()
+                    render()
+                end,
+            }),
+        }
+
+        table.insert(nodes, ui.column({
+            key = "habit_form_" .. tostring(formSeq),
+            fill = t.cardFillStrong,
+            border = editingHabitId and t.accent or t.cardBorder,
+            borderWidth = 1,
+            radius = t.cardRadius,
+            padding = 12,
+            gap = 8,
+        }, {
+            ui.label({
+                text = editingHabitId and "EDIT QUICK HABIT" or "+ NEW QUICK HABIT",
+                fontSize = 12,
+                fontWeight = "bold",
+                color = t.accent,
+            }),
+            Theme.input(t, {
+                key = "habit_title_" .. tostring(formSeq),
+                value = habitTitle,
+                focus = true,
+                placeholder = "e.g., +10 Pushups, +1 Water, +25m Focus...",
+                onChange = function(v) habitTitle = v end,
+                onSubmit = function(v)
+                    habitTitle = v
+                    submitHabitForm()
+                end,
+            }),
+            statPickerRow(state, habitStats, function(k) habitStats = toggleSelectedStat(habitStats, k) end, t),
+            difficultyPicker(habitRank, function(r) habitRank = r end, t),
+            ui.row({ gap = 8 }, formButtons),
+        }))
+    else
+        table.insert(nodes, ui.row({
+            key = "habit_add_trigger",
+            fill = t.inputFill,
+            border = t.inputBorder,
+            borderWidth = 1,
+            radius = t.cardRadius,
+            paddingH = 12,
+            paddingV = 9,
+            gap = 8,
+            align = "center",
             onClick = function()
-                clearHabitForm()
+                habitFormOpen = true
+                editingHabitId = nil
+                habitTitle = ""
+                formSeq = formSeq + 1
+                activeRevealKey = "habit_form_" .. tostring(formSeq)
                 render()
             end,
+        }, {
+            ui.glyph({ name = "plus", size = 14, color = t.accent }),
+            ui.label({
+                text = "Add a new quick habit...",
+                fontSize = 12,
+                color = t.muted,
+            }),
         }))
     end
-
-    table.insert(nodes, ui.column({
-        fill = t.cardFillStrong,
-        border = editingHabitId and t.accent or t.cardBorder,
-        borderWidth = 1,
-        radius = t.cardRadius,
-        padding = 12,
-        gap = 8,
-    }, {
-        ui.label({
-            text = editingHabitId and "EDIT QUICK HABIT" or "+ NEW QUICK HABIT",
-            fontSize = 12,
-            fontWeight = "bold",
-            color = t.accent,
-        }),
-        Theme.input(t, {
-            key = "habit_title_" .. tostring(formSeq),
-            value = habitTitle,
-            placeholder = "e.g., +10 Pushups, +1 Water, +25m Focus...",
-            onChange = function(v) habitTitle = v end,
-            onSubmit = function(v)
-                habitTitle = v
-                submitHabitForm()
-            end,
-        }),
-        statPickerRow(state, habitStats, function(k) habitStats = toggleSelectedStat(habitStats, k) end, t),
-        difficultyPicker(habitRank, function(r) habitRank = r end, t),
-        ui.row({ gap = 8 }, formButtons),
-    }))
 
     return ui.column({ gap = 8 }, nodes)
 end
@@ -1199,6 +1289,9 @@ render = function()
             flexGrow = 1,
             onClick = function()
                 activeTab = td.id
+                activeRevealKey = nil
+                if questTitle == "" and not editingQuestId then questFormOpen = false end
+                if habitTitle == "" and not editingHabitId then habitFormOpen = false end
                 render()
             end,
         }))
@@ -1215,6 +1308,11 @@ render = function()
         bodyNode = buildStatusTab(state, t)
     end
 
+    local scrollProps = { height = 472, flexGrow = 1 }
+    if activeRevealKey then
+        scrollProps.revealKey = activeRevealKey
+    end
+
     local framed = Theme.wrapFrame(t, {
         isPanel = true,
         height = 576,
@@ -1223,7 +1321,7 @@ render = function()
         gap = 8,
     }, {
         ui.row({ gap = 6 }, tabButtons),
-        ui.scroll({ height = 472, flexGrow = 1 }, { bodyNode }),
+        ui.scroll(scrollProps, { bodyNode }),
     })
 
     panel.render(framed)
