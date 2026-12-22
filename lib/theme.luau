@@ -175,24 +175,24 @@ local PALETTES = {
     noctalia = {
         id = "noctalia",
         isManhwa = false,
-        auraFill = "primary/0.10",
-        auraBorder = "primary/0.35",
-        bodyFill = "surface/0.94",
-        panelFill = "surface/0.0",
-        frameBorder = "outline_variant",
-        cardFill = "surface_variant/0.55",
-        cardFillStrong = "surface_variant/0.82",
-        cardBorder = "outline_variant",
-        inputFill = "surface_variant/0.70",
-        inputBorder = "outline",
-        btnFill = "surface_variant",
+        auraFill = "primary/0.12",
+        auraBorder = "primary/0.42",
+        bodyFill = "surface/0.95",
+        panelFill = "surface/0.92",
+        frameBorder = "primary",
+        cardFill = "surface_variant/0.48",
+        cardFillStrong = "surface_variant/0.72",
+        cardBorder = "primary/0.32",
+        inputFill = "surface/0.85",
+        inputBorder = "primary/0.50",
+        btnFill = "surface_variant/0.80",
         btnBorder = "outline_variant",
         btnText = "on_surface",
         btnPrimaryFill = "primary",
         btnPrimaryBorder = "primary",
         btnPrimaryText = "on_primary",
-        btnDangerFill = "error/0.20",
-        btnDangerBorder = "error/0.60",
+        btnDangerFill = "error/0.18",
+        btnDangerBorder = "error/0.55",
         btnDangerText = "error",
         accent = "primary",
         accentBright = "primary",
@@ -205,8 +205,8 @@ local PALETTES = {
         gold = "tertiary",
         success = "primary",
         danger = "error",
-        radius = 10,
-        cardRadius = 8,
+        radius = 8,
+        cardRadius = 6,
     },
 }
 
@@ -334,10 +334,6 @@ end
 
 function Theme.input(t, props)
     props = props or {}
-    if not t.isManhwa then
-        return ui.input(props)
-    end
-
     local innerProps = {}
     for k, v in pairs(props) do
         if k ~= "flexGrow" and k ~= "width" then
@@ -367,23 +363,6 @@ function Theme.wrapFrame(t, opts, children)
     local padH = opts.paddingH or 16
     local padV = opts.paddingV or 14
     local gap = opts.gap or 10
-
-    if not t.isManhwa then
-        local props = {
-            fill = opts.isPanel and t.panelFill or t.bodyFill,
-            paddingH = padH,
-            paddingV = padV,
-            gap = gap,
-            radius = t.radius,
-        }
-        if not opts.isPanel then
-            props.border = opts.borderColor or t.frameBorder
-            props.borderWidth = opts.borderWidth or 1
-        end
-        if opts.width then props.width = opts.width end
-        if opts.height then props.height = opts.height end
-        return ui.column(props, children)
-    end
 
     local framedChildren = {}
     if opts.showRails ~= false then
