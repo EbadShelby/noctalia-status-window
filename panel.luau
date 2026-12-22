@@ -1,6 +1,6 @@
 --!nonstrict
 -- Main Status Window Panel ([[panel]] id = "panel").
--- Tabs: STATUS | QUESTS (Daily + One-Off) | HABITS
+-- Tabs: STATUS | QUESTS (Daily + One-Off) | HABITS | ACTIVITY (Consistency Heatmap)
 
 local Rpg = require("./lib/rpg.luau")
 local Storage = require("./lib/storage.luau")
@@ -881,6 +881,172 @@ local function buildHabitsTab(state, t)
     return ui.column({ gap = 8 }, nodes)
 end
 
+local function buildActivityTab(state, t)
+    local hm = Rpg.buildHeatmapData(state, 16)
+    local ramp = Theme.heatmapColors(t)
+
+    local function summaryCard(label, valueText, valColor)
+        return ui.column({
+            fill = t.cardFillStrong,
+            border = t.cardBorder,
+            borderWidth = 1,
+            radius = t.cardRadius,
+            paddingH = 8,
+            paddingV = 8,
+            gap = 2,
+            align = "center",
+            flexGrow = 1,
+        }, {
+            ui.label({ text = valueText, fontSize = 16, fontWeight = "bold", color = valColor or t.textBright }),
+            ui.label({ text = label, fontSize = 10, color = t.muted }),
+        })
+    end
+
+    -- Unique month labels across the 16-week span (cleanly spaced, never ellipsizes!)
+    local monthLabels = {}
+    for _, wk in ipairs(hm.weeks) do
+        if wk.monthLabel ~= "" then
+            table.insert(monthLabels, ui.label({
+                text = wk.monthLabel,
+                fontSize = 10,
+                color = t.muted,
+            }))
+        end
+    end
+
+    -- Day-of-week column (M, W, F labels aligned with the 7 rows)
+    local dayNames = { "M", "", "W", "", "F", "", "" }
+    local dayLabelNodes = {}
+    for _, dn in ipairs(dayNames) do
+        table.insert(dayLabelNodes, ui.column({ width = 14, height = 18, align = "end", justify = "center" }, {
+            ui.label({ text = dn, fontSize = 9, color = t.muted }),
+        }))
+    end
+
+    -- 16 columns x 7 rows of native hoverable ui.box squares
+    local gridCols = { ui.column({ gap = 4 }, dayLabelNodes) }
+    for _, wk in ipairs(hm.weeks) do
+        local colBoxes = {}
+        for _, cell in ipairs(wk.days) do
+            local boxProps = {
+                width = 18,
+                height = 18,
+                radius = 3,
+                tooltip = cell.tooltip,
+            }
+            if cell.isFuture then
+                boxProps.fill = ramp[1]
+                boxProps.border = t.cardBorder
+                boxProps.borderWidth = 1
+                boxProps.opacity = 0.25
+            else
+                boxProps.fill = ramp[(cell.level or 0) + 1] or ramp[1]
+                if cell.isToday then
+                    boxProps.border = t.accentBright
+                    boxProps.borderWidth = 1.5
+                elseif cell.level == 0 then
+                    boxProps.border = t.cardBorder
+                    boxProps.borderWidth = 1
+                end
+            end
+            table.insert(colBoxes, ui.box(boxProps))
+        end
+        table.insert(gridCols, ui.column({ gap = 4 }, colBoxes))
+    end
+
+    -- Intensity Legend (Less [0][1][2][3][4] More)
+    local legendBoxes = {
+        ui.label({ text = "Less", fontSize = 9, color = t.muted }),
+    }
+    for i = 1, 5 do
+        table.insert(legendBoxes, ui.box({
+            width = 11,
+            height = 11,
+            radius = 2,
+            fill = ramp[i],
+            border = (i == 1) and t.cardBorder or nil,
+            borderWidth = (i == 1) and 1 or 0,
+        }))
+    end
+    table.insert(legendBoxes, ui.label({ text = "More", fontSize = 9, color = t.muted }))
+
+    -- Recent Active Days list
+    local recentNodes = {
+        ui.label({ text = "RECENT ACTIVITY", fontSize = 11, fontWeight = "bold", color = t.accent }),
+    }
+    if #hm.recent == 0 then
+        table.insert(recentNodes, ui.label({
+            text = "Complete a quest or habit today to light up your consistency grid.",
+            fontSize = 11,
+            color = t.muted,
+        }))
+    else
+        for _, rec in ipairs(hm.recent) do
+            table.insert(recentNodes, ui.row({
+                fill = t.cardFill,
+                border = t.cardBorder,
+                borderWidth = 1,
+                radius = t.cardRadius,
+                paddingH = 10,
+                paddingV = 6,
+                align = "center",
+                justify = "space_between",
+            }, {
+                ui.label({ text = rec.label, fontSize = 12, fontWeight = "bold", color = t.textBright }),
+                ui.row({ gap = 8, align = "center" }, {
+                    ui.label({
+                        text = tostring(rec.tasks) .. (rec.tasks == 1 and " task" or " tasks"),
+                        fontSize = 11,
+                        color = t.muted,
+                    }),
+                    ui.label({
+                        text = "+" .. tostring(rec.xp) .. " XP",
+                        fontSize = 11,
+                        fontWeight = "bold",
+                        color = rec.cleared and t.gold or t.accent,
+                    }),
+                }),
+            }))
+        end
+    end
+
+    return ui.column({ gap = 8 }, {
+        -- Top summary stats row
+        ui.row({ gap = 6 }, {
+            summaryCard("ACTIVE DAYS", tostring(hm.activeDays), t.accent),
+            summaryCard("BEST DAY", tostring(hm.bestDayXp) .. " XP", t.gold),
+            summaryCard("TOTAL XP", tostring(state.totalXp or 0), t.textBright),
+        }),
+
+        -- 16-Week Heatmap Card (stretch headers cleanly, center only the grid)
+        ui.column({
+            fill = t.cardFillStrong,
+            border = t.cardBorder,
+            borderWidth = 1,
+            radius = t.cardRadius,
+            paddingH = 10,
+            paddingV = 10,
+            gap = 6,
+        }, {
+            ui.row({ justify = "space_between", align = "center" }, {
+                ui.label({ text = "[ CONSISTENCY ]", fontSize = 12, fontWeight = "bold", color = t.accent }),
+                ui.label({ text = "Last 16 weeks", fontSize = 10, color = t.muted }),
+            }),
+            ui.row({ justify = "space_between", align = "center", paddingH = 18 }, monthLabels),
+            ui.column({ align = "center" }, {
+                ui.row({ gap = 4, align = "start" }, gridCols),
+            }),
+            ui.row({ justify = "space_between", align = "center" }, {
+                ui.label({ text = "Hover any day for details", fontSize = 9, color = t.muted }),
+                ui.row({ gap = 4, align = "center" }, legendBoxes),
+            }),
+        }),
+
+        -- Recent Active Days Card
+        ui.column({ gap = 6 }, recentNodes),
+    })
+end
+
 render = function()
     local state = Storage.load()
     local t = Theme.get(state)
@@ -891,14 +1057,17 @@ render = function()
     ensureRadarImage(state, t)
 
     local tabDefs = {
-        { id = "status", label = "STATUS" },
-        { id = "quests", label = "QUESTS" },
-        { id = "habits", label = "HABITS" },
+        { id = "status",   label = "STATUS" },
+        { id = "quests",   label = "QUESTS" },
+        { id = "habits",   label = "HABITS" },
+        { id = "activity", label = "ACTIVITY" },
     }
     local tabButtons = {}
     for _, td in ipairs(tabDefs) do
         table.insert(tabButtons, Theme.button(t, {
             text = td.label,
+            fontSize = 11,
+            compact = true,
             variant = (activeTab == td.id) and "primary" or "default",
             flexGrow = 1,
             onClick = function()
@@ -913,6 +1082,8 @@ render = function()
         bodyNode = buildQuestsTab(state, t)
     elseif activeTab == "habits" then
         bodyNode = buildHabitsTab(state, t)
+    elseif activeTab == "activity" then
+        bodyNode = buildActivityTab(state, t)
     else
         bodyNode = buildStatusTab(state, t)
     end

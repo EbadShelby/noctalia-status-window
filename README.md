@@ -12,14 +12,15 @@ A clean, manhwa-inspired RPG `[ STATUS ]` plugin for **Noctalia v5** (`plugin_ap
   - **Daily Quests:** Repeat every day with midnight auto-reset, Daily Clear Bonus, and optional `[FATIGUED]` penalty. Unchecking cleanly subtracts XP & stat gains.
   - **One-Off Quests:** Non-repeating tasks with safe undo and automatic cleanup of completed items.
   - **Quick Habits:** 1-click `+1` / `-1` repeatable habit counters.
+- **16-Week Consistency Heatmap (`ACTIVITY` tab):** GitHub-style 112-day contribution grid with 5 glowing intensity shades matching your HUD theme, hover tooltips on every day, summary metrics, and recent active days log.
 - **Unified Right-Click `[ SETTINGS ]` Panel:**
-  - **Player Name**, **Bars / Radar View**, **5 HUD Color Schemes** (`Cyan`, `Violet`, `Emerald`, `Crimson`, `Native`), **Alert Banners**, **System Sound Chimes**, **Daily Fatigue Penalty**, **Reset Progress**, and **Custom Stats**.
+  - **Player Name**, **Bars / Radar View**, **Taskbar Display (`Text` / `Icon` / `Both` + icon picker)**, **5 HUD Color Schemes** (`Cyan`, `Violet`, `Emerald`, `Crimson`, `Native`), **Alert Banners**, **System Sound Chimes**, **Daily Fatigue Penalty**, **Reset Progress**, and **Custom Stats**.
 
 ## Usage
 
 Symlinked at `~/.local/share/noctalia/plugins/status-window` → `~/dev/noctalia-status-window`.
 
-- **Left-click `Status Window`** on the bar: open/close the Status Window (`STATUS` | `QUESTS` | `HABITS`).
+- **Left-click `Status Window`** on the bar: open/close the Status Window (`STATUS` | `QUESTS` | `HABITS` | `ACTIVITY`).
 - **Right-click `Status Window`** on the bar: open/close `[ SETTINGS ]` (`GENERAL` | `STATS`).
 
 ```bash

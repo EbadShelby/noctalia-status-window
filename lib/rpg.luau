@@ -179,6 +179,7 @@ function Rpg.defaultState()
             stats = copyMap(baseStats),
             statProgress = copyMap(baseProg),
         },
+        activityLog = {},
         fatigued = false,
         lastResetDate = today,
         dailyBonusClaimed = false,
@@ -273,6 +274,19 @@ function Rpg.ensureSchema(state)
     end
 
     local fallbackKey = Rpg.firstStatKey(state)
+    if type(state.activityLog) ~= "table" then
+        state.activityLog = {}
+        migrated = true
+    end
+    local today = Rpg.todayStr()
+    if (state.todayXp or 0) > 0 and state.activityLog[today] == nil then
+        state.activityLog[today] = {
+            xp = state.todayXp,
+            tasks = 1,
+            dailyCleared = state.dailyBonusClaimed == true,
+        }
+        migrated = true
+    end
     if type(state.dailyQuests) ~= "table" then state.dailyQuests = {} end
     if type(state.oneOffQuests) ~= "table" then state.oneOffQuests = {} end
     if type(state.habits) ~= "table" then state.habits = {} end
@@ -310,6 +324,138 @@ function Rpg.dailyProgress(state)
     return done, total
 end
 
+function Rpg.recordActivity(state, deltaXp, deltaTasks, dailyClearedFlag)
+    if type(state.activityLog) ~= "table" then
+        state.activityLog = {}
+    end
+    local today = Rpg.todayStr()
+    local entry = state.activityLog[today]
+    if type(entry) ~= "table" then
+        entry = { xp = 0, tasks = 0, dailyCleared = false }
+    end
+    entry.xp = math.max(0, (entry.xp or 0) + math.floor(deltaXp or 0))
+    entry.tasks = math.max(0, (entry.tasks or 0) + math.floor(deltaTasks or 0))
+    if dailyClearedFlag ~= nil then
+        entry.dailyCleared = dailyClearedFlag == true
+    end
+    if entry.xp <= 0 and entry.tasks <= 0 and not entry.dailyCleared then
+        state.activityLog[today] = nil
+    else
+        state.activityLog[today] = entry
+    end
+end
+
+function Rpg.activityLevel(entry)
+    if type(entry) ~= "table" then return 0 end
+    local xp = entry.xp or 0
+    if xp <= 0 and (entry.tasks or 0) <= 0 then return 0 end
+    if xp >= 140 or (entry.dailyCleared and xp >= 90) then return 4 end
+    if xp >= 70 then return 3 end
+    if xp >= 30 then return 2 end
+    return 1
+end
+
+-- Build 16-week (112-day) Monday-aligned calendar grid ending with the current week.
+function Rpg.buildHeatmapData(state, numWeeks)
+    local weeksCount = numWeeks or 16
+    local log = type(state.activityLog) == "table" and state.activityLog or {}
+
+    local nowT = os.date("*t")
+    local todayNoon = os.time({
+        year = nowT.year,
+        month = nowT.month,
+        day = nowT.day,
+        hour = 12,
+        min = 0,
+        sec = 0,
+    })
+    local todayKey = os.date("%Y-%m-%d", todayNoon)
+    local monOffset = (nowT.wday + 5) % 7 -- Mon=0 .. Sun=6
+    local thisWeekMon = todayNoon - (monOffset * 86400)
+    local startMon = thisWeekMon - ((weeksCount - 1) * 7 * 86400)
+
+    local weeks = {}
+    local activeDays = 0
+    local bestDayXp = 0
+    local dailyClears = 0
+    local recentActive = {}
+
+    local prevMonth = nil
+    for w = 0, weeksCount - 1 do
+        local colDays = {}
+        local colMonthLabel = ""
+        for d = 0, 6 do
+            local ts = startMon + ((w * 7 + d) * 86400)
+            local key = os.date("%Y-%m-%d", ts)
+            local isFuture = (ts > todayNoon)
+            local isToday = (key == todayKey)
+            local entry = (not isFuture) and log[key] or nil
+            local level = isFuture and -1 or Rpg.activityLevel(entry)
+
+            if d == 0 then
+                local m = os.date("%b", ts)
+                if m ~= prevMonth then
+                    colMonthLabel = m
+                    prevMonth = m
+                end
+            end
+
+            local xp = entry and (entry.xp or 0) or 0
+            local tasks = entry and (entry.tasks or 0) or 0
+            local cleared = entry and (entry.dailyCleared == true) or false
+
+            if not isFuture and (xp > 0 or tasks > 0) then
+                activeDays = activeDays + 1
+                if xp > bestDayXp then bestDayXp = xp end
+                if cleared then dailyClears = dailyClears + 1 end
+                table.insert(recentActive, {
+                    dateKey = key,
+                    label = isToday and (os.date("%b %d", ts) .. " (Today)") or os.date("%b %d", ts),
+                    xp = xp,
+                    tasks = tasks,
+                    cleared = cleared,
+                })
+            end
+
+            local tip
+            if isFuture then
+                tip = os.date("%b %d", ts) .. " (Upcoming)"
+            elseif xp > 0 or tasks > 0 then
+                tip = os.date("%b %d", ts) .. "  •  +" .. tostring(xp) .. " XP  •  " .. tostring(tasks) .. (tasks == 1 and " task" or " tasks")
+                if cleared then tip = tip .. "  •  Daily Clear" end
+            else
+                tip = os.date("%b %d", ts) .. "  •  No activity"
+            end
+
+            table.insert(colDays, {
+                dateKey = key,
+                level = level,
+                isToday = isToday,
+                isFuture = isFuture,
+                tooltip = tip,
+            })
+        end
+        table.insert(weeks, {
+            monthLabel = colMonthLabel,
+            days = colDays,
+        })
+    end
+
+    -- Reverse recentActive so newest is first, cap at 5
+    local recent = {}
+    for i = #recentActive, math.max(1, #recentActive - 4), -1 do
+        table.insert(recent, recentActive[i])
+    end
+
+    return {
+        weeks = weeks,
+        activeDays = activeDays,
+        bestDayXp = bestDayXp,
+        dailyClears = dailyClears,
+        recent = recent,
+    }
+end
+
 -- Award XP and direct stat growth from completed tasks/habits.
 -- Every 30 stat-XP earned on a stat raises that stat by +1 automatically.
 function Rpg.grantReward(state, xpAmount, statKey, directStatPoints)
@@ -331,6 +477,9 @@ function Rpg.grantReward(state, xpAmount, statKey, directStatPoints)
     state.xp = (state.xp or 0) + gainedXp
     state.totalXp = (state.totalXp or 0) + gainedXp
     state.todayXp = (state.todayXp or 0) + gainedXp
+    if gainedXp > 0 then
+        Rpg.recordActivity(state, gainedXp, 0, nil)
+    end
 
     local leveledUp = false
     local oldRank = Rpg.rankForLevel(state.level)
@@ -380,6 +529,9 @@ function Rpg.revokeReward(state, xpAmount, statKey, directStatPoints)
 
     state.totalXp = math.max(0, (state.totalXp or 0) - lostXp)
     state.todayXp = math.max(0, (state.todayXp or 0) - lostXp)
+    if lostXp > 0 then
+        Rpg.recordActivity(state, -lostXp, 0, nil)
+    end
     state.xp = (state.xp or 0) - lostXp
     while state.xp < 0 and (state.level or 1) > 1 do
         state.level = state.level - 1
@@ -400,12 +552,14 @@ function Rpg.toggleDailyQuest(state, questId)
                     state.dailyBonusClaimed = false
                     local bStat = state.dailyBonusStat or (Rpg.hasStat(state, "DIS") and "DIS" or Rpg.firstStatKey(state))
                     Rpg.revokeReward(state, Rpg.DAILY_CLEAR_BONUS_XP, bStat, 1)
+                    Rpg.recordActivity(state, 0, 0, false)
                     state.dailyBonusStat = nil
                 end
                 if q.claimedToday ~= false then
                     local revXp = q.awardedXp or Rpg.xpForDifficulty(q.rank)
                     local revStat = q.awardedStat or q.stat
                     Rpg.revokeReward(state, revXp, revStat)
+                    Rpg.recordActivity(state, 0, -1, nil)
                 end
                 q.claimedToday = false
                 q.awardedXp = nil
@@ -419,6 +573,7 @@ function Rpg.toggleDailyQuest(state, questId)
             q.awardedXp = xpGain
             q.awardedStat = q.stat
             local evs = Rpg.grantReward(state, xpGain, q.stat)
+            Rpg.recordActivity(state, 0, 1, nil)
             for _, e in ipairs(evs) do table.insert(events, e) end
 
             local done, total = Rpg.dailyProgress(state)
@@ -428,6 +583,7 @@ function Rpg.toggleDailyQuest(state, questId)
                 local bonusStat = Rpg.hasStat(state, "DIS") and "DIS" or Rpg.firstStatKey(state)
                 state.dailyBonusStat = bonusStat
                 local bonusEvs = Rpg.grantReward(state, Rpg.DAILY_CLEAR_BONUS_XP, bonusStat, 1)
+                Rpg.recordActivity(state, 0, 0, true)
                 for _, e in ipairs(bonusEvs) do table.insert(events, e) end
 
                 local bonusNote = "Daily Bonus +" .. tostring(Rpg.DAILY_CLEAR_BONUS_XP) .. " XP (+" .. "1 " .. tostring(bonusStat) .. ")"
@@ -462,6 +618,7 @@ function Rpg.toggleOneOffQuest(state, questId)
                     local revXp = q.awardedXp or Rpg.xpForDifficulty(q.rank)
                     local revStat = q.awardedStat or q.stat
                     Rpg.revokeReward(state, revXp, revStat)
+                    Rpg.recordActivity(state, 0, -1, nil)
                 end
                 q.claimedToday = false
                 q.awardedXp = nil
@@ -474,6 +631,7 @@ function Rpg.toggleOneOffQuest(state, questId)
             q.awardedXp = xpGain
             q.awardedStat = q.stat
             local evs = Rpg.grantReward(state, xpGain, q.stat)
+            Rpg.recordActivity(state, 0, 1, nil)
             for _, e in ipairs(evs) do table.insert(events, e) end
             return events, true
         end
@@ -488,6 +646,7 @@ function Rpg.triggerHabit(state, habitId)
             h.todayCount = (h.todayCount or 0) + 1
             h.totalCount = (h.totalCount or 0) + 1
             local evs = Rpg.grantReward(state, Rpg.xpForDifficulty(h.rank), h.stat)
+            Rpg.recordActivity(state, 0, 1, nil)
             for _, e in ipairs(evs) do table.insert(events, e) end
             return events, true
         end
@@ -504,6 +663,7 @@ function Rpg.undoHabit(state, habitId)
             h.todayCount = h.todayCount - 1
             h.totalCount = math.max(0, (h.totalCount or 0) - 1)
             Rpg.revokeReward(state, Rpg.xpForDifficulty(h.rank), h.stat)
+            Rpg.recordActivity(state, 0, -1, nil)
             return true
         end
     end
@@ -761,6 +921,7 @@ function Rpg.resetProgress(state)
     state.xp = 0
     state.totalXp = 0
     state.todayXp = 0
+    state.activityLog = {}
     state.fatigued = false
     state.dailyBonusClaimed = false
     state.dailyBonusStat = nil

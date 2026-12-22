@@ -223,6 +223,19 @@ function Theme.get(stateOrMode)
     return PALETTES[mode]
 end
 
+-- 5-tier GitHub-style consistency heatmap color ramps per HUD theme preset (0=empty .. 4=peak)
+local HEATMAP_RAMPS = {
+    manhwa_cyan   = { "#031834C8", "#07457AD9", "#0874B8E6", "#0BB0F0F2", "#6CF6FFFF" },
+    shadow_violet = { "#0E0824C8", "#2E1666D9", "#5524A8E6", "#883EEBF2", "#CFA0FFFF" },
+    emerald       = { "#031A17C8", "#074A3ED9", "#0A7D65E6", "#14B88CF2", "#6BFFCBFF" },
+    crimson       = { "#18060EC8", "#4C1026D9", "#82183DE6", "#C42454F2", "#FF7298FF" },
+    noctalia      = { "surface_variant/0.34", "primary/0.26", "primary/0.50", "primary/0.76", "primary" },
+}
+
+function Theme.heatmapColors(t)
+    return HEATMAP_RAMPS[t and t.id or "manhwa_cyan"] or HEATMAP_RAMPS.manhwa_cyan
+end
+
 -- Distinct 8-tier Rank color scheme (E -> SSS)
 local RANK_STYLES = {
     E   = { text = "#B8D0E4", border = "#7BA4C4AA", fill = "#142A44D9", activeFill = "#3A5A78EE", activeBorder = "#D2E6F7", aura = "#7BA4C455" },
