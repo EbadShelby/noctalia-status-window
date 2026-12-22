@@ -85,7 +85,7 @@ local function ensureRadarImage(state, t)
     if not pluginDir then return end
     local scriptPath = pluginDir .. "/scripts/render_radar.py"
     radarSeq = radarSeq + 1
-    local outPath = noctalia.pluginDataDir() .. "/radar_" .. tostring(radarSeq) .. ".png"
+    local outPath = noctalia.pluginDataDir() .. "/radar_" .. tostring(noctalia.nowMs()) .. "_" .. tostring(radarSeq) .. ".png"
     local dataJson = noctalia.json.encode(items)
     pendingRadarSig = sig
 
@@ -98,6 +98,8 @@ local function ensureRadarImage(state, t)
         "--web", webHex,
         "--text", textHex,
         "--muted", mutedHex,
+        "--width", "410",
+        "--height", "278",
     }, function(res)
         if pendingRadarSig == sig then
             pendingRadarSig = nil

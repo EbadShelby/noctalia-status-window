@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Render a crisp anti-aliased glowing radar/spider stat chart PNG for Status Window.
-Supports all HUD color presets and an optional weekly-growth ghost polygon."""
+"""Render a razor-sharp glowing radar/spider stat chart PNG for Status Window.
+Draws polygon geometry at 3x supersampling -> Lanczos downsample to exact 1:1 target
+dimensions, then renders hinted TrueType labels directly at 1:1 pixels (zero GPU blur)."""
 
 import argparse
 import glob
@@ -99,21 +100,23 @@ def draw_dashed_polygon(draw, pts, color, width=3, dash=14, gap=10):
 
 
 def render_radar(items, out_path, mode="manhwa_cyan", accent_hex="#00E0FF", web_hex="#56E8FF",
-                 text_hex="#FFFFFF", muted_hex="#96DAF8"):
-    W, H = 1230, 840
-    cx, cy = W / 2, H / 2 + 12
-    radius = 272
-
+                 text_hex="#FFFFFF", muted_hex="#96DAF8", width=410, height=278):
     n = len(items)
     if n < 3:
         return
 
+    # 3x supersample for silky anti-aliased polygon geometry -> exact Lanczos downsample to width x height
+    SS = 3
+    W, H = width * SS, height * SS
+    cx, cy = W / 2.0, H / 2.0 + 4 * SS
+    radius = 91 * SS
+
     accent = hex_to_rgb(accent_hex, (0, 224, 255))
-    core = tuple(min(255, int(c + (255 - c) * 0.62)) for c in accent)
+    core = tuple(min(255, int(c + (255 - c) * 0.65)) for c in accent)
     text_rgb = hex_to_rgb(text_hex, (255, 255, 255))
     muted_rgb = hex_to_rgb(muted_hex, (150, 218, 248))
     web_rgb = hex_to_rgb(web_hex, accent) if mode != "noctalia" else text_rgb
-    fill_alpha = 82 if mode == "noctalia" else 92
+    fill_alpha = 84 if mode == "noctalia" else 96
 
     eff_vals = []
     base_vals = []
@@ -137,46 +140,46 @@ def render_radar(items, out_path, mode="manhwa_cyan", accent_hex="#00E0FF", web_
         ratio = min(1.0, v / scale_max)
         return 0.16 + 0.84 * ratio
 
-    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
+    geom = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(geom)
 
     # 1. Concentric 4-tier polygon web rings
     rings = [0.25, 0.50, 0.75, 1.0]
     for idx, rf in enumerate(rings):
         pts = polygon_points(cx, cy, radius * rf, n)
         is_outer = (idx == len(rings) - 1)
-        alpha = 140 if is_outer else 68
-        lw = 3 if is_outer else 2
+        alpha = 155 if is_outer else 76
+        lw = 4 if is_outer else 3
         draw.polygon(pts, outline=(*web_rgb, alpha), width=lw)
 
     # 2. Radial axis spokes
     outer_pts = polygon_points(cx, cy, radius, n)
     for (vx, vy) in outer_pts:
-        draw.line([(cx, cy), (vx, vy)], fill=(*web_rgb, 64), width=2)
+        draw.line([(cx, cy), (vx, vy)], fill=(*web_rgb, 72), width=3)
 
-    # 3. Optional subtle dashed weekly-baseline ghost polygon (visible once you grow this week!)
+    # 3. Optional subtle dashed weekly-baseline ghost polygon
     if has_growth:
         ghost_pts = polygon_points(cx, cy, radius, n, lambda i: norm(base_vals[i]))
         ghost_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         gd = ImageDraw.Draw(ghost_layer)
         gd.polygon(ghost_pts, fill=(*text_rgb, 24))
-        draw_dashed_polygon(gd, ghost_pts, (*text_rgb, 145), width=3, dash=14, gap=10)
-        img.alpha_composite(ghost_layer)
+        draw_dashed_polygon(gd, ghost_pts, (*text_rgb, 150), width=4, dash=14, gap=10)
+        geom.alpha_composite(ghost_layer)
 
     # 4. Current glowing data polygon
     data_pts = polygon_points(cx, cy, radius, n, lambda i: norm(eff_vals[i]))
 
     poly_fill = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(poly_fill).polygon(data_pts, fill=(*accent, fill_alpha))
-    img.alpha_composite(poly_fill)
+    geom.alpha_composite(poly_fill)
 
     glow_wide = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gwd = ImageDraw.Draw(glow_wide)
-    gwd.polygon(data_pts, outline=(*accent, 235), width=14)
+    gwd.polygon(data_pts, outline=(*accent, 235), width=15)
     for (dx, dy) in data_pts:
         gwd.ellipse([dx - 13, dy - 13, dx + 13, dy + 13], fill=(*accent, 240))
-    glow_wide = glow_wide.filter(ImageFilter.GaussianBlur(15))
-    img.alpha_composite(glow_wide)
+    glow_wide = glow_wide.filter(ImageFilter.GaussianBlur(14))
+    geom.alpha_composite(glow_wide)
 
     glow_mid = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gmd = ImageDraw.Draw(glow_mid)
@@ -184,30 +187,35 @@ def render_radar(items, out_path, mode="manhwa_cyan", accent_hex="#00E0FF", web_
     for (dx, dy) in data_pts:
         gmd.ellipse([dx - 9, dy - 9, dx + 9, dy + 9], fill=(*accent, 255))
     glow_mid = glow_mid.filter(ImageFilter.GaussianBlur(4))
-    img.alpha_composite(glow_mid)
+    geom.alpha_composite(glow_mid)
 
     core_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     cd = ImageDraw.Draw(core_layer)
-    cd.polygon(data_pts, outline=(*core, 255), width=4)
+    cd.polygon(data_pts, outline=(*core, 255), width=5)
     for (dx, dy) in data_pts:
-        cd.ellipse([dx - 6, dy - 6, dx + 6, dy + 6], fill=(*core, 255))
-    img.alpha_composite(core_layer)
+        cd.ellipse([dx - 7, dy - 7, dx + 7, dy + 7], fill=(*core, 255))
+    geom.alpha_composite(core_layer)
 
-    # 5. Crisp Vertex Labels (adapt font size gently if user has 7+ custom stats)
-    font_code = load_font(30 if n >= 7 else 34, bold=True)
-    font_val = load_font(30 if n >= 7 else 34, bold=True)
-    font_name = load_font(20 if n >= 7 else 22, bold=False)
+    # Downsample crisp anti-aliased geometry to EXACT target 1:1 pixels BEFORE drawing text!
+    final_img = geom.resize((width, height), Image.Resampling.LANCZOS)
 
-    label_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    # 5. Render hinted TrueType labels directly at exact 1:1 pixels (razor sharp!)
+    cx1, cy1 = width / 2.0, height / 2.0 + 4.0
+    r1 = 91.0
+    font_code = load_font(12 if n >= 7 else 13, bold=True)
+    font_val = load_font(12 if n >= 7 else 13, bold=True)
+    font_name = load_font(10 if n >= 7 else 11, bold=False)
+
+    label_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     ld = ImageDraw.Draw(label_layer)
 
     for i, it in enumerate(items):
         angle = -math.pi / 2 + (2 * math.pi * i / n)
         ca, sa = math.cos(angle), math.sin(angle)
-        pad_x = 114 if abs(ca) > 0.35 else 60
-        pad_y = 66 if abs(sa) > 0.35 else 48
-        lx = cx + (radius + pad_x) * ca
-        ly = cy + (radius + pad_y) * sa
+        pad_x = 38 if abs(ca) > 0.35 else 20
+        pad_y = 22 if abs(sa) > 0.35 else 16
+        lx = cx1 + (r1 + pad_x) * ca
+        ly = cy1 + (r1 + pad_y) * sa
 
         code_txt = str(it.get("key", ""))
         val_txt = str(int(it.get("value", 1)))
@@ -219,26 +227,23 @@ def render_radar(items, out_path, mode="manhwa_cyan", accent_hex="#00E0FF", web_
         cw = cb[2] - cb[0]
         vw = vb[2] - vb[0]
         nw = nb[2] - nb[0]
-        gap = 12
+        gap = 5
         top_w = cw + gap + vw
         top_h = max(cb[3] - cb[1], vb[3] - vb[1])
 
-        tx = max(18, min(W - top_w - 18, lx - top_w / 2))
-        ty = max(14, min(H - top_h - 40, ly - top_h / 2 - 12))
+        tx = round(max(8, min(width - top_w - 8, lx - top_w / 2)))
+        ty = round(max(4, min(height - top_h - 16, ly - top_h / 2 - 5)))
 
-        ld.text((tx + 2, ty + 2), code_txt, font=font_code, fill=(0, 10, 26, 200))
-        ld.text((tx + cw + gap + 2, ty + 2), val_txt, font=font_val, fill=(0, 10, 26, 200))
+        ld.text((tx + 1, ty + 1), code_txt, font=font_code, fill=(0, 8, 22, 160))
+        ld.text((tx + cw + gap + 1, ty + 1), val_txt, font=font_val, fill=(0, 8, 22, 160))
         ld.text((tx, ty), code_txt, font=font_code, fill=(*accent, 255))
         ld.text((tx + cw + gap, ty), val_txt, font=font_val, fill=(*text_rgb, 255))
 
-        nx = max(18, min(W - nw - 18, tx + (top_w - nw) / 2))
-        ny = ty + top_h + 8
-        ld.text((nx + 1, ny + 1), name_txt, font=font_name, fill=(0, 10, 26, 175))
+        nx = round(max(8, min(width - nw - 8, tx + (top_w - nw) / 2)))
+        ny = ty + top_h + 3
         ld.text((nx, ny), name_txt, font=font_name, fill=(*muted_rgb, 240))
 
-    img.alpha_composite(label_layer)
-
-    final_img = img.resize((820, 560), Image.Resampling.LANCZOS)
+    final_img.alpha_composite(label_layer)
 
     out_dir = os.path.dirname(os.path.abspath(out_path))
     os.makedirs(out_dir, exist_ok=True)
@@ -263,6 +268,8 @@ def main():
     p.add_argument("--web", default="#56E8FF")
     p.add_argument("--text", default="#FFFFFF")
     p.add_argument("--muted", default="#96DAF8")
+    p.add_argument("--width", type=int, default=410)
+    p.add_argument("--height", type=int, default=278)
     args = p.parse_args()
 
     items = json.loads(args.data)
@@ -274,6 +281,8 @@ def main():
         web_hex=args.web,
         text_hex=args.text,
         muted_hex=args.muted,
+        width=args.width,
+        height=args.height,
     )
 
 
