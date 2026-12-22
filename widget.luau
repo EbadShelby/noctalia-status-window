@@ -31,14 +31,18 @@ local function refreshFromSummary(summary)
     end
 
     local rows = {
-        { key = "Player", value = tostring(summary.playerName or "Player") .. "  (" .. tostring(summary.rank or "E") .. "-Rank)" },
-        { key = "Level",  value = "LV. " .. tostring(summary.level or 1) .. "  (" .. tostring(summary.xp or 0) .. " / " .. tostring(summary.xpNeeded or 100) .. " XP)" },
-        { key = "Daily",  value = tostring(summary.dailyDone or 0) .. " / " .. tostring(summary.dailyTotal or 0) .. ((summary.todayXp or 0) > 0 and ("  •  Today +" .. tostring(summary.todayXp) .. " XP") or "") },
+        { key = "Player", value = tostring(summary.playerName or "Player") .. " (" .. tostring(summary.rank or "E") .. "-Rank)" },
+        { key = "Level",  value = "LV. " .. tostring(summary.level or 1) .. " (" .. tostring(summary.xp or 0) .. " / " .. tostring(summary.xpNeeded or 100) .. " XP)" },
+        { key = "Daily",  value = tostring(summary.dailyDone or 0) .. " / " .. tostring(summary.dailyTotal or 0) },
     }
-    if summary.fatigued then
-        table.insert(rows, { key = "Status", value = "[FATIGUED] Clear today's dailies" })
+    if (summary.todayXp or 0) > 0 then
+        table.insert(rows, { key = "Today", value = "+" .. tostring(summary.todayXp) .. " XP" })
     end
-    table.insert(rows, { key = "Actions", value = "L-Click: Status Window  •  R-Click: Settings" })
+    if summary.fatigued then
+        table.insert(rows, { key = "Status", value = "[FATIGUED]" })
+    end
+    table.insert(rows, { key = "L-Click", value = "Status Window" })
+    table.insert(rows, { key = "R-Click", value = "Settings" })
 
     barWidget.setTooltip(rows)
 end
