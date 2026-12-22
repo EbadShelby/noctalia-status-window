@@ -1126,12 +1126,15 @@ local function buildHabitsTab(state, t)
         }
         for idx, h in ipairs(state.habits) do
             local isEditing = (editingHabitId == h.id)
-            local canUndo = (h.todayCount or 0) > 0
+            local tc = h.todayCount or 0
+            local xpVal = Rpg.xpForDifficulty(h.rank)
+            local todayText = (tc > 0) and ("Today: +" .. tostring(tc)) or ("Today: " .. tostring(tc))
+            local todayColor = (tc > 0) and t.success or ((tc < 0) and t.danger or t.muted)
 
             table.insert(habitListNodes, ui.row({
                 key = "hb_row_" .. h.id,
                 fill = isEditing and t.cardFillStrong or t.cardFill,
-                border = isEditing and t.accent or t.cardBorder,
+                border = isEditing and t.accent or ((tc < 0) and t.btnDangerBorder or t.cardBorder),
                 borderWidth = 1,
                 radius = t.cardRadius,
                 paddingH = 8,
@@ -1153,28 +1156,34 @@ local function buildHabitsTab(state, t)
                         ui.row({ gap = 6, align = "center" }, {
                             Theme.rankPill(t, h.rank or "E", tostring(h.rank or "E") .. "-RANK", true),
                             ui.label({
-                                text = formatStatTags(state, h) .. "  •  Today: " .. tostring(h.todayCount or 0),
+                                text = formatStatTags(state, h) .. "  •",
                                 fontSize = 11,
                                 color = t.muted,
+                            }),
+                            ui.label({
+                                text = todayText,
+                                fontSize = 11,
+                                fontWeight = (tc ~= 0) and "bold" or "normal",
+                                color = todayColor,
                             }),
                         }),
                     }),
                 }),
-                -- Fixed-width action cluster with 4 identical 28x28 buttons so alignment never shifts
+                -- Fixed-width action cluster with 4 identical 28x28 buttons (Minus / Check / Edit / Delete)
                 ui.row({ key = "hb_act_" .. h.id, width = 124, gap = 4, align = "center", justify = "end" }, {
                     Theme.button(t, {
                         key = "hb_undo_" .. h.id,
-                        text = "-1",
-                        fontSize = 11,
+                        glyph = "minus",
+                        glyphSize = 14,
                         variant = "default",
-                        disabled = not canUndo,
+                        customText = t.danger,
                         width = 28,
                         height = 28,
                         compact = true,
-                        tooltip = canUndo and ("Undo 1x " .. h.title) or "Nothing to undo today",
+                        tooltip = (tc > 0) and ("Undo 1× (-" .. tostring(xpVal) .. " XP)") or ("Failed habit (-" .. tostring(xpVal) .. " XP)"),
                         onClick = function()
                             Storage.mutate(function(s)
-                                Rpg.undoHabit(s, h.id)
+                                Rpg.failHabit(s, h.id)
                                 return {}
                             end)
                             render()
@@ -1182,13 +1191,13 @@ local function buildHabitsTab(state, t)
                     }),
                     Theme.button(t, {
                         key = "hb_add_" .. h.id,
-                        text = "+1",
-                        fontSize = 11,
+                        glyph = "check",
+                        glyphSize = 14,
                         variant = "primary",
                         width = 28,
                         height = 28,
                         compact = true,
-                        tooltip = "Log " .. h.title,
+                        tooltip = (tc < 0) and ("Recover fail (+" .. tostring(xpVal) .. " XP)") or ("Completed habit (+" .. tostring(xpVal) .. " XP)"),
                         onClick = function()
                             Storage.mutate(function(s)
                                 return Rpg.triggerHabit(s, h.id)
@@ -1550,7 +1559,15 @@ local function buildActivityTab(state, t)
 
         if #(selDay.items or {}) > 0 then
             for _, it in ipairs(selDay.items) do
-                local prefix = (it.kind == "habit" and (it.count or 1) > 1) and (tostring(it.count) .. "× ") or "✓ "
+                local isFail = (it.kind == "habit_fail")
+                local cnt = it.count or 1
+                local prefix
+                if isFail then
+                    prefix = (cnt > 1) and (tostring(cnt) .. "× − ") or "− "
+                else
+                    prefix = (it.kind == "habit" and cnt > 1) and (tostring(cnt) .. "× ") or "✓ "
+                end
+
                 local metaChildren = {}
                 if type(it.rank) == "string" and it.rank ~= "" then
                     table.insert(metaChildren, Theme.rankPill(t, it.rank, it.rank .. "-RANK", true))
@@ -1561,17 +1578,24 @@ local function buildActivityTab(state, t)
                     table.insert(metaChildren, ui.label({
                         text = table.concat(tags, " "),
                         fontSize = 10,
-                        color = t.accent,
+                        color = isFail and t.muted or t.accent,
                     }))
                 end
-                if it.kind == "habit" then
+                if isFail then
+                    table.insert(metaChildren, ui.label({ text = "•  Failed", fontSize = 10, fontWeight = "bold", color = t.danger }))
+                elseif it.kind == "habit" then
                     table.insert(metaChildren, ui.label({ text = "•  Habit", fontSize = 10, color = t.muted }))
                 elseif it.kind == "oneoff" then
                     table.insert(metaChildren, ui.label({ text = "•  One-Off", fontSize = 10, color = t.muted }))
                 end
 
                 local leftCol = {
-                    ui.label({ text = prefix .. tostring(it.title or ""), fontSize = 12, fontWeight = "bold", color = t.textBright }),
+                    ui.label({
+                        text = prefix .. tostring(it.title or ""),
+                        fontSize = 12,
+                        fontWeight = "bold",
+                        color = isFail and t.danger or t.textBright,
+                    }),
                 }
                 if #metaChildren > 0 then
                     table.insert(leftCol, ui.row({ gap = 5, align = "center" }, metaChildren))
@@ -1579,7 +1603,7 @@ local function buildActivityTab(state, t)
 
                 table.insert(detailChildren, ui.row({
                     fill = t.cardFill,
-                    border = t.cardBorder,
+                    border = isFail and t.btnDangerBorder or t.cardBorder,
                     borderWidth = 1,
                     radius = t.cardRadius,
                     paddingH = 8,
@@ -1590,10 +1614,10 @@ local function buildActivityTab(state, t)
                 }, {
                     ui.column({ flexGrow = 1, gap = 3 }, leftCol),
                     ui.label({
-                        text = "+" .. tostring(it.xp or 0) .. " XP",
+                        text = (isFail and "-" or "+") .. tostring(it.xp or 0) .. " XP",
                         fontSize = 11,
                         fontWeight = "bold",
-                        color = t.accent,
+                        color = isFail and t.danger or t.accent,
                     }),
                 }))
             end

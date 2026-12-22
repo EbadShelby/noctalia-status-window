@@ -473,9 +473,11 @@ function Rpg.ensureSchema(state)
                     stats = copyS,
                     count = c,
                 })
-                local share = item.awardedStatXp or Rpg.statShareXp(unitXp, #copyS)
-                for _, sk in ipairs(copyS) do
-                    builtStats[sk] = (builtStats[sk] or 0) + (share * c)
+                if kind ~= "habit_fail" then
+                    local share = item.awardedStatXp or Rpg.statShareXp(unitXp, #copyS)
+                    for _, sk in ipairs(copyS) do
+                        builtStats[sk] = (builtStats[sk] or 0) + (share * c)
+                    end
                 end
             end
 
@@ -486,7 +488,12 @@ function Rpg.ensureSchema(state)
                 if q.done then addBackfill("oneoff", q, 1) end
             end
             for _, h in ipairs(state.habits) do
-                if (h.todayCount or 0) > 0 then addBackfill("habit", h, h.todayCount) end
+                local tc = h.todayCount or 0
+                if tc > 0 then
+                    addBackfill("habit", h, tc)
+                elseif tc < 0 then
+                    addBackfill("habit_fail", h, -tc)
+                end
             end
             if state.dailyBonusClaimed then
                 local bStat = state.dailyBonusStat or (Rpg.hasStat(state, "DIS") and "DIS" or fallbackKey)
@@ -1065,40 +1072,56 @@ function Rpg.triggerHabit(state, habitId)
     local events = {}
     for _, h in ipairs(state.habits) do
         if h.id == habitId then
-            h.todayCount = (h.todayCount or 0) + 1
-            h.totalCount = (h.totalCount or 0) + 1
+            local prevCount = h.todayCount or 0
+            h.todayCount = prevCount + 1
+            if prevCount >= 0 then
+                h.totalCount = (h.totalCount or 0) + 1
+            end
             local xpGain = Rpg.xpForDifficulty(h.rank)
             local targetStats = Rpg.itemStats(state, h)
             local shareXp = Rpg.statShareXp(xpGain, #targetStats)
             local evs = Rpg.grantReward(state, xpGain, targetStats, nil, shareXp)
-            Rpg.recordActivity(state, 0, 1, nil)
-            Rpg.recordActivityItem(state, "habit", h.title, xpGain, targetStats, 1, h.id, h.rank)
+            if prevCount < 0 then
+                -- Recovering from a failed habit logged earlier today
+                Rpg.recordActivityItem(state, "habit_fail", h.title, xpGain, targetStats, -1, h.id, h.rank)
+            else
+                Rpg.recordActivity(state, 0, 1, nil)
+                Rpg.recordActivityItem(state, "habit", h.title, xpGain, targetStats, 1, h.id, h.rank)
+            end
             for _, e in ipairs(evs) do table.insert(events, e) end
-            return events, true
+            return events, (prevCount >= 0)
         end
     end
     return events, false
 end
 
-function Rpg.undoHabit(state, habitId)
+function Rpg.failHabit(state, habitId)
     for _, h in ipairs(state.habits) do
         if h.id == habitId then
-            if (h.todayCount or 0) <= 0 then
-                return false
+            local prevCount = h.todayCount or 0
+            h.todayCount = prevCount - 1
+            if prevCount > 0 then
+                h.totalCount = math.max(0, (h.totalCount or 0) - 1)
             end
-            h.todayCount = h.todayCount - 1
-            h.totalCount = math.max(0, (h.totalCount or 0) - 1)
             local xpLoss = Rpg.xpForDifficulty(h.rank)
             local targetStats = Rpg.itemStats(state, h)
             local shareXp = Rpg.statShareXp(xpLoss, #targetStats)
             Rpg.revokeReward(state, xpLoss, targetStats, nil, shareXp)
-            Rpg.recordActivity(state, 0, -1, nil)
-            Rpg.recordActivityItem(state, "habit", h.title, xpLoss, targetStats, -1, h.id, h.rank)
+            if prevCount > 0 then
+                -- Undoing a completed habit rep from earlier today
+                Rpg.recordActivity(state, 0, -1, nil)
+                Rpg.recordActivityItem(state, "habit", h.title, xpLoss, targetStats, -1, h.id, h.rank)
+            else
+                -- Logging a failed habit penalty (even at Today: 0)
+                Rpg.recordActivityItem(state, "habit_fail", h.title, xpLoss, targetStats, 1, h.id, h.rank)
+            end
             return true
         end
     end
     return false
 end
+
+Rpg.undoHabit = Rpg.failHabit
 
 local function trimStr(s)
     return string.gsub(tostring(s or ""), "^%s*(.-)%s*$", "%1")
