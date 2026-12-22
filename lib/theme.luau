@@ -304,9 +304,9 @@ function Theme.button(t, opts)
         borderWidth = 1.5
         textColor = opts.customText or t.btnPrimaryText
     elseif variant == "danger" then
-        fill = t.btnDangerFill
-        border = t.btnDangerBorder
-        textColor = t.btnDangerText
+        fill = opts.customFill or t.btnDangerFill
+        border = opts.customBorder or t.btnDangerBorder
+        textColor = opts.customText or t.btnDangerText
     else
         if opts.customFill then fill = opts.customFill end
         if opts.customBorder then border = opts.customBorder end

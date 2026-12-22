@@ -20,6 +20,7 @@ local nameDraft = ""
 local statusMsg = ""
 local statusIsErr = false
 local confirmReset = false
+local pendingDeleteStat = nil
 
 local render -- forward declaration
 
@@ -636,6 +637,7 @@ local function buildStatsTab(state, t)
                 compact = true,
                 tooltip = "Edit " .. sd.name,
                 onClick = function()
+                    pendingDeleteStat = nil
                     editingKey = key
                     codeDraft = key
                     nameDraft = sd.name
@@ -646,16 +648,26 @@ local function buildStatsTab(state, t)
             }),
         }
         if #defs > 1 then
+            local armed = (pendingDeleteStat == key)
             table.insert(actionBtns, Theme.button(t, {
                 key = "st_del_" .. key,
-                text = "X",
+                text = armed and "?" or "X",
                 fontSize = 11,
                 variant = "danger",
+                customFill = armed and t.danger or nil,
+                customBorder = armed and t.danger or nil,
+                customText = armed and "#FFFFFF" or nil,
                 width = 28,
                 height = 28,
                 compact = true,
-                tooltip = "Remove " .. sd.name,
+                tooltip = armed and ("Click again to remove " .. sd.name) or ("Remove " .. sd.name),
                 onClick = function()
+                    if pendingDeleteStat ~= key then
+                        pendingDeleteStat = key
+                        render()
+                        return
+                    end
+                    pendingDeleteStat = nil
                     local ok, msg
                     Storage.mutate(function(s)
                         ok, msg = Rpg.removeStat(s, key)
@@ -814,6 +826,7 @@ render = function()
             onClick = function()
                 activeTab = "general"
                 confirmReset = false
+                pendingDeleteStat = nil
                 render()
             end,
         }),
@@ -824,6 +837,7 @@ render = function()
             onClick = function()
                 activeTab = "stats"
                 confirmReset = false
+                pendingDeleteStat = nil
                 render()
             end,
         }),
@@ -877,10 +891,12 @@ function onOpen()
     end
     statusMsg = ""
     confirmReset = false
+    pendingDeleteStat = nil
     render()
 end
 
 function onClose()
     clearEditor()
     confirmReset = false
+    pendingDeleteStat = nil
 end

@@ -134,11 +134,13 @@ def render_radar(items, out_path, mode="manhwa_cyan", accent_hex="#00E0FF", web_
             has_growth = True
 
     max_val = max(eff_vals + base_vals) if eff_vals else 1.0
-    scale_max = max(5.0, math.ceil(max_val * 1.2))
+    # Smooth log1p scaling anchored at base stat 1.0 so one high stat (e.g. SSS daily)
+    # clearly leads without crushing lower axes into a microscopic center dot.
+    log_denom = math.log1p(max(4.0, max(0.0, max_val - 1.0) * 1.25))
 
     def norm(v):
-        ratio = min(1.0, v / scale_max)
-        return 0.16 + 0.84 * ratio
+        ratio = min(1.0, math.log1p(max(0.0, v - 1.0)) / log_denom)
+        return 0.22 + 0.76 * ratio
 
     geom = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(geom)

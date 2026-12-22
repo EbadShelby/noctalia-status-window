@@ -30,6 +30,9 @@ local habitRank = "E"
 -- Activity tab interactive day inspector state
 local selectedActivityDay = nil
 
+-- 2-tap delete safety state (first click arms "?", second click deletes)
+local pendingDeleteKey = nil
+
 -- One-shot scroll reveal target when expanding/editing a form
 local activeRevealKey = nil
 
@@ -644,6 +647,7 @@ local function buildQuestsTab(state, t)
                     height = 28,
                     compact = true,
                     onClick = function()
+                        pendingDeleteKey = nil
                         Storage.mutate(function(s)
                             return Rpg.toggleDailyQuest(s, q.id)
                         end)
@@ -679,6 +683,7 @@ local function buildQuestsTab(state, t)
                         compact = true,
                         tooltip = "Edit Quest",
                         onClick = function()
+                            pendingDeleteKey = nil
                             if isEditing then
                                 clearQuestForm()
                                 render()
@@ -699,14 +704,24 @@ local function buildQuestsTab(state, t)
                     }),
                     Theme.button(t, {
                         key = "dq_del_" .. q.id,
-                        text = "X",
+                        text = (pendingDeleteKey == ("dq:" .. q.id)) and "?" or "X",
                         fontSize = 11,
                         variant = "danger",
+                        customFill = (pendingDeleteKey == ("dq:" .. q.id)) and t.danger or nil,
+                        customBorder = (pendingDeleteKey == ("dq:" .. q.id)) and t.danger or nil,
+                        customText = (pendingDeleteKey == ("dq:" .. q.id)) and "#FFFFFF" or nil,
                         width = 28,
                         height = 28,
                         compact = true,
-                        tooltip = "Remove Daily Quest",
+                        tooltip = (pendingDeleteKey == ("dq:" .. q.id)) and "Click again to confirm delete" or "Remove Daily Quest",
                         onClick = function()
+                            local dk = "dq:" .. q.id
+                            if pendingDeleteKey ~= dk then
+                                pendingDeleteKey = dk
+                                render()
+                                return
+                            end
+                            pendingDeleteKey = nil
                             Storage.mutate(function(s)
                                 Rpg.removeDailyQuest(s, q.id)
                                 return {}
@@ -798,6 +813,7 @@ local function buildQuestsTab(state, t)
                             compact = true,
                             tooltip = "Edit Quest",
                             onClick = function()
+                                pendingDeleteKey = nil
                                 if isEditing then
                                     clearQuestForm()
                                     render()
@@ -818,14 +834,24 @@ local function buildQuestsTab(state, t)
                         }),
                         Theme.button(t, {
                             key = "dq_off_del_" .. q.id,
-                            text = "X",
+                            text = (pendingDeleteKey == ("dq:" .. q.id)) and "?" or "X",
                             fontSize = 11,
                             variant = "danger",
+                            customFill = (pendingDeleteKey == ("dq:" .. q.id)) and t.danger or nil,
+                            customBorder = (pendingDeleteKey == ("dq:" .. q.id)) and t.danger or nil,
+                            customText = (pendingDeleteKey == ("dq:" .. q.id)) and "#FFFFFF" or nil,
                             width = 28,
                             height = 28,
                             compact = true,
-                            tooltip = "Remove Daily Quest",
+                            tooltip = (pendingDeleteKey == ("dq:" .. q.id)) and "Click again to confirm delete" or "Remove Daily Quest",
                             onClick = function()
+                                local dk = "dq:" .. q.id
+                                if pendingDeleteKey ~= dk then
+                                    pendingDeleteKey = dk
+                                    render()
+                                    return
+                                end
+                                pendingDeleteKey = nil
                                 Storage.mutate(function(s)
                                     Rpg.removeDailyQuest(s, q.id)
                                     return {}
@@ -893,6 +919,7 @@ local function buildQuestsTab(state, t)
                     height = 28,
                     compact = true,
                     onClick = function()
+                        pendingDeleteKey = nil
                         Storage.mutate(function(s)
                             return Rpg.toggleOneOffQuest(s, q.id)
                         end)
@@ -935,6 +962,7 @@ local function buildQuestsTab(state, t)
                         compact = true,
                         tooltip = "Edit Quest",
                         onClick = function()
+                            pendingDeleteKey = nil
                             if isEditing then
                                 clearQuestForm()
                                 render()
@@ -954,14 +982,24 @@ local function buildQuestsTab(state, t)
                     }),
                     Theme.button(t, {
                         key = "oq_del_" .. q.id,
-                        text = "X",
+                        text = (pendingDeleteKey == ("oq:" .. q.id)) and "?" or "X",
                         fontSize = 11,
                         variant = "danger",
+                        customFill = (pendingDeleteKey == ("oq:" .. q.id)) and t.danger or nil,
+                        customBorder = (pendingDeleteKey == ("oq:" .. q.id)) and t.danger or nil,
+                        customText = (pendingDeleteKey == ("oq:" .. q.id)) and "#FFFFFF" or nil,
                         width = 28,
                         height = 28,
                         compact = true,
-                        tooltip = "Remove Quest",
+                        tooltip = (pendingDeleteKey == ("oq:" .. q.id)) and "Click again to confirm delete" or "Remove Quest",
                         onClick = function()
+                            local dk = "oq:" .. q.id
+                            if pendingDeleteKey ~= dk then
+                                pendingDeleteKey = dk
+                                render()
+                                return
+                            end
+                            pendingDeleteKey = nil
                             Storage.mutate(function(s)
                                 Rpg.removeOneOffQuest(s, q.id)
                                 return {}
@@ -1182,6 +1220,7 @@ local function buildHabitsTab(state, t)
                         compact = true,
                         tooltip = (tc > 0) and ("Undo 1× (-" .. tostring(xpVal) .. " XP)") or ("Failed habit (-" .. tostring(xpVal) .. " XP)"),
                         onClick = function()
+                            pendingDeleteKey = nil
                             Storage.mutate(function(s)
                                 Rpg.failHabit(s, h.id)
                                 return {}
@@ -1199,6 +1238,7 @@ local function buildHabitsTab(state, t)
                         compact = true,
                         tooltip = (tc < 0) and ("Recover fail (+" .. tostring(xpVal) .. " XP)") or ("Completed habit (+" .. tostring(xpVal) .. " XP)"),
                         onClick = function()
+                            pendingDeleteKey = nil
                             Storage.mutate(function(s)
                                 return Rpg.triggerHabit(s, h.id)
                             end)
@@ -1215,6 +1255,7 @@ local function buildHabitsTab(state, t)
                         compact = true,
                         tooltip = "Edit Habit",
                         onClick = function()
+                            pendingDeleteKey = nil
                             if isEditing then
                                 clearHabitForm()
                                 render()
@@ -1232,14 +1273,24 @@ local function buildHabitsTab(state, t)
                     }),
                     Theme.button(t, {
                         key = "hb_del_" .. h.id,
-                        text = "X",
+                        text = (pendingDeleteKey == ("hb:" .. h.id)) and "?" or "X",
                         fontSize = 11,
                         variant = "danger",
+                        customFill = (pendingDeleteKey == ("hb:" .. h.id)) and t.danger or nil,
+                        customBorder = (pendingDeleteKey == ("hb:" .. h.id)) and t.danger or nil,
+                        customText = (pendingDeleteKey == ("hb:" .. h.id)) and "#FFFFFF" or nil,
                         width = 28,
                         height = 28,
                         compact = true,
-                        tooltip = "Remove Habit",
+                        tooltip = (pendingDeleteKey == ("hb:" .. h.id)) and "Click again to confirm delete" or "Remove Habit",
                         onClick = function()
+                            local dk = "hb:" .. h.id
+                            if pendingDeleteKey ~= dk then
+                                pendingDeleteKey = dk
+                                render()
+                                return
+                            end
+                            pendingDeleteKey = nil
                             Storage.mutate(function(s)
                                 Rpg.removeHabit(s, h.id)
                                 return {}
@@ -1737,6 +1788,7 @@ render = function()
             onClick = function()
                 activeTab = td.id
                 activeRevealKey = nil
+                pendingDeleteKey = nil
                 if questTitle == "" and not editingQuestId then questFormOpen = false end
                 if habitTitle == "" and not editingHabitId then habitFormOpen = false end
                 render()
@@ -1786,4 +1838,5 @@ function onClose()
     clearQuestForm()
     clearHabitForm()
     selectedActivityDay = nil
+    pendingDeleteKey = nil
 end
