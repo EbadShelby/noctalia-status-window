@@ -1,9 +1,11 @@
 --!nonstrict
--- Persistent JSON storage + cross-entry state broadcast + alert banner dispatch.
+-- Persistent JSON storage + cross-entry state broadcast + alert banner & sound dispatch.
 
 local Rpg = require("./rpg.luau")
 
 local Storage = {}
+
+local loadedSounds = {}
 
 local function statePath()
     return noctalia.pluginDataDir() .. "/state.json"
@@ -20,12 +22,6 @@ function Storage.load()
     end
     local state, migrated = Rpg.ensureSchema(parsed)
 
-    -- Seed from Plugin Settings only if user hasn't set a custom name in Settings Panel
-    local cfgName = noctalia.getConfig("player_name")
-    if not state.customNameSet and cfgName and cfgName ~= "" and cfgName ~= "Player" then
-        state.playerName = cfgName
-    end
-
     if migrated and raw and raw ~= "" then
         noctalia.writeFile(statePath(), noctalia.json.encode(state))
     end
@@ -41,6 +37,7 @@ function Storage.publishSummary(state)
         rank = Rpg.rankForLevel(state.level),
         xp = state.xp,
         xpNeeded = Rpg.xpNeeded(state.level),
+        todayXp = state.todayXp or 0,
         dailyDone = done,
         dailyTotal = total,
         fatigued = state.fatigued == true,
@@ -57,10 +54,26 @@ function Storage.save(state)
     return state
 end
 
-function Storage.triggerBanner(event)
+function Storage.playSound(state, name)
+    if not state or state.soundsEnabled == false then return end
+    if not noctalia or not noctalia.sound then return end
+    local relPath = (name == "levelup") and "sounds/levelup.wav" or "sounds/complete.wav"
+    if loadedSounds[name] then
+        noctalia.sound.play(name)
+    else
+        noctalia.sound.load(name, relPath, function(ok)
+            if ok then
+                loadedSounds[name] = true
+                noctalia.sound.play(name)
+            end
+        end)
+    end
+end
+
+function Storage.triggerBanner(event, state)
     if not event then return end
-    local showBanners = noctalia.getConfig("show_banners")
-    if showBanners == false then return end
+    local st = state or Storage.load()
+    if st.showBanners == false then return end
 
     local bannerPayload = {
         id = tostring(noctalia.nowMs()),
@@ -73,22 +86,33 @@ function Storage.triggerBanner(event)
     noctalia.layer.show("banner")
 end
 
--- Helper: load -> mutate(state) -> save -> dispatch highest-priority banner event
+-- Helper: load -> mutate(state) -> save -> dispatch highest-priority banner & sound chime
 function Storage.mutate(fn)
     local state = Storage.load()
-    local events = fn(state)
+    local events, playCompleteChime = fn(state)
     Storage.save(state)
+
+    local hasMajor = false
     if type(events) == "table" and #events > 0 then
-        -- Prefer level_up banner when multiple events fire together
         local chosen = events[#events]
         for _, ev in ipairs(events) do
             if ev.kind == "level_up" then
                 chosen = ev
+                hasMajor = true
                 break
+            elseif ev.kind == "daily_clear" then
+                hasMajor = true
             end
         end
-        Storage.triggerBanner(chosen)
+        Storage.triggerBanner(chosen, state)
     end
+
+    if hasMajor then
+        Storage.playSound(state, "levelup")
+    elseif playCompleteChime then
+        Storage.playSound(state, "complete")
+    end
+
     return state, events
 end
 

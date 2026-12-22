@@ -1,6 +1,6 @@
 --!nonstrict
--- Interactive Quest & Profile Manager Panel ([[panel]]).
--- Tabs: STATUS | DAILY | HABITS
+-- Main Status Window Panel ([[panel]] id = "panel").
+-- Tabs: STATUS | QUESTS (Daily + One-Off) | HABITS
 
 local Rpg = require("./lib/rpg.luau")
 local Storage = require("./lib/storage.luau")
@@ -8,12 +8,17 @@ local Theme = require("./lib/theme.luau")
 
 local activeTab = "status"
 
--- Form drafts (inputs are uncontrolled -> bump formSeq to clear input fields after submit)
+-- Quest form state (supports adding & editing both Daily and One-Off quests)
 local formSeq = 1
-local dailyTitle = ""
-local dailyStat = "DIS"
-local dailyRank = "C"
+local questKind = "daily" -- "daily" | "oneoff"
+local editingQuestId = nil
+local editingQuestKind = nil
+local questTitle = ""
+local questStat = "DIS"
+local questRank = "C"
 
+-- Habit form state (supports adding & editing habits)
+local editingHabitId = nil
 local habitTitle = ""
 local habitStat = "BDY"
 local habitRank = "E"
@@ -26,24 +31,50 @@ local pendingRadarSig = nil
 
 local render -- forward declaration
 
+local function clearQuestForm()
+    editingQuestId = nil
+    editingQuestKind = nil
+    questTitle = ""
+    formSeq = formSeq + 1
+end
+
+local function clearHabitForm()
+    editingHabitId = nil
+    habitTitle = ""
+    formSeq = formSeq + 1
+end
+
 local function ensureRadarImage(state, t)
     local defs = Rpg.getStatDefs(state)
     if state.statsView ~= "radar" or #defs < 3 then
         return
     end
 
-    local mode = t.isManhwa and "manhwa_cyan" or "noctalia"
-    local accentHex = t.isManhwa and "#00E0FF" or (noctalia.getColor("primary") or "#89B4FA")
-    local textHex = t.isManhwa and "#FFFFFF" or (noctalia.getColor("on_surface") or "#EBFBFF")
-    local mutedHex = t.isManhwa and "#96DAF8" or (noctalia.getColor("on_surface_variant") or "#A0B0C8")
+    local mode = t.id or "manhwa_cyan"
+    local accentHex = t.isManhwa and (t.radarAccent or "#00E0FF") or (noctalia.getColor("primary") or "#89B4FA")
+    local webHex = t.isManhwa and (t.radarWeb or accentHex) or (noctalia.getColor("on_surface") or "#EBFBFF")
+    local textHex = t.isManhwa and (t.radarText or "#FFFFFF") or (noctalia.getColor("on_surface") or "#EBFBFF")
+    local mutedHex = t.isManhwa and (t.radarMuted or "#96DAF8") or (noctalia.getColor("on_surface_variant") or "#A0B0C8")
+
+    local baseStats = (state.weekBaseline and state.weekBaseline.stats) or {}
+    local baseProgs = (state.weekBaseline and state.weekBaseline.statProgress) or {}
 
     local items = {}
-    local sigParts = { mode, accentHex, textHex }
+    local sigParts = { mode, accentHex, webHex, textHex }
     for _, sd in ipairs(defs) do
         local v = state.stats[sd.key] or 1
         local p = state.statProgress[sd.key] or 0
-        table.insert(items, { key = sd.key, name = sd.name, value = v, progress = p })
-        table.insert(sigParts, sd.key .. ":" .. sd.name .. ":" .. tostring(v) .. ":" .. tostring(p))
+        local bv = baseStats[sd.key] or v
+        local bp = baseProgs[sd.key] or p
+        table.insert(items, {
+            key = sd.key,
+            name = sd.name,
+            value = v,
+            progress = p,
+            baseValue = bv,
+            baseProgress = bp,
+        })
+        table.insert(sigParts, sd.key .. ":" .. sd.name .. ":" .. tostring(v) .. ":" .. tostring(p) .. ":" .. tostring(bv) .. ":" .. tostring(bp))
     end
     local sig = table.concat(sigParts, "|")
     if sig == lastRadarSig or sig == pendingRadarSig then
@@ -64,6 +95,7 @@ local function ensureRadarImage(state, t)
         "--out", outPath,
         "--mode", mode,
         "--accent", accentHex,
+        "--web", webHex,
         "--text", textHex,
         "--muted", mutedHex,
     }, function(res)
@@ -114,7 +146,7 @@ local function difficultyPicker(selected, onPick, t)
     for i, r in ipairs(Rpg.DIFFICULTY_RANKS) do
         local isSel = (selected == r)
         local rs = Theme.rankStyle(r)
-        local opts = {
+        local btn = Theme.button(t, {
             text = r,
             variant = isSel and "primary" or "default",
             compact = true,
@@ -126,8 +158,7 @@ local function difficultyPicker(selected, onPick, t)
                 onPick(r)
                 render()
             end,
-        }
-        local btn = Theme.button(t, opts)
+        })
         if i <= 4 then
             table.insert(row1, btn)
         else
@@ -149,13 +180,8 @@ local function buildStatusTab(state, t)
     local xpPct = math.min(1, (state.xp or 0) / math.max(1, needed))
     local rank = Rpg.rankForLevel(state.level)
     local done, total = Rpg.dailyProgress(state)
-
     local defs = Rpg.getStatDefs(state)
     local useRadar = (state.statsView == "radar") and (#defs >= 3)
-
-    if useRadar then
-        ensureRadarImage(state, t)
-    end
 
     local statRows = {}
     if not useRadar then
@@ -203,7 +229,6 @@ local function buildStatusTab(state, t)
             }))
         end
     else
-        -- Glowing Radar Chart Card
         local radarContent
         if radarImagePath then
             radarContent = ui.image({
@@ -232,7 +257,6 @@ local function buildStatusTab(state, t)
             minHeight = 286,
         }, { radarContent }))
 
-        -- Compact progress pills underneath so you still see exact XP toward +1 on each stat
         local pillRows = {}
         local rowBuf = {}
         for _, sd in ipairs(defs) do
@@ -265,8 +289,13 @@ local function buildStatusTab(state, t)
         end
     end
 
+    local todayXp = state.todayXp or 0
+    local xpFooterLeft = "XP " .. tostring(state.xp or 0) .. " / " .. tostring(needed)
+    if todayXp > 0 then
+        xpFooterLeft = xpFooterLeft .. "  •  Today +" .. tostring(todayXp)
+    end
+
     local statusChildren = {
-        -- Player Header Card
         ui.column({
             fill = t.cardFillStrong,
             border = t.cardBorder,
@@ -301,7 +330,7 @@ local function buildStatusTab(state, t)
             }),
             ui.row({ justify = "space_between", align = "center" }, {
                 ui.label({
-                    text = "XP " .. tostring(state.xp or 0) .. " / " .. tostring(needed),
+                    text = xpFooterLeft,
                     fontSize = 11,
                     color = t.muted,
                 }),
@@ -314,7 +343,6 @@ local function buildStatusTab(state, t)
             }),
         }),
 
-        -- Attributes header
         ui.label({ text = "ATTRIBUTES", fontSize = 12, fontWeight = "bold", color = t.accent }),
     }
 
@@ -325,7 +353,32 @@ local function buildStatusTab(state, t)
     return ui.column({ gap = 8 }, statusChildren)
 end
 
-local function buildDailyTab(state, t)
+local function submitQuestForm()
+    if questTitle == "" then return end
+    if editingQuestId then
+        Storage.mutate(function(s)
+            if editingQuestKind == "oneoff" then
+                Rpg.updateOneOffQuest(s, editingQuestId, questTitle, questStat, questRank)
+            else
+                Rpg.updateDailyQuest(s, editingQuestId, questTitle, questStat, questRank)
+            end
+            return {}
+        end)
+    else
+        Storage.mutate(function(s)
+            if questKind == "oneoff" then
+                Rpg.addOneOffQuest(s, questTitle, questStat, questRank)
+            else
+                Rpg.addDailyQuest(s, questTitle, questStat, questRank)
+            end
+            return {}
+        end)
+    end
+    clearQuestForm()
+    render()
+end
+
+local function buildQuestsTab(state, t)
     local done, total = Rpg.dailyProgress(state)
     local pct = total > 0 and (done / total) or 0
 
@@ -361,21 +414,25 @@ local function buildDailyTab(state, t)
         table.insert(nodes, ui.label({ text = "No Daily Quests yet. Add one below!", fontSize = 12, color = t.muted }))
     else
         for _, q in ipairs(state.dailyQuests) do
+            local isEditing = (editingQuestId == q.id and editingQuestKind == "daily")
             table.insert(nodes, ui.row({
-                fill = t.cardFill,
-                border = t.cardBorder,
+                key = "dq_row_" .. q.id,
+                fill = isEditing and t.cardFillStrong or t.cardFill,
+                border = isEditing and t.accent or t.cardBorder,
                 borderWidth = 1,
                 radius = t.cardRadius,
-                paddingH = 10,
-                paddingV = 8,
+                paddingH = 8,
+                paddingV = 7,
                 gap = 8,
                 align = "center",
                 justify = "space_between",
             }, {
                 Theme.button(t, {
+                    key = "dq_chk_" .. q.id,
                     text = q.done and "✓" or " ",
                     variant = q.done and "primary" or "default",
-                    width = 34,
+                    width = 30,
+                    height = 28,
                     compact = true,
                     onClick = function()
                         Storage.mutate(function(s)
@@ -384,7 +441,7 @@ local function buildDailyTab(state, t)
                         render()
                     end,
                 }),
-                ui.column({ flexGrow = 1, gap = 2 }, {
+                ui.column({ key = "dq_info_" .. q.id, flexGrow = 1, gap = 2 }, {
                     ui.label({
                         text = q.title,
                         fontSize = 13,
@@ -400,78 +457,266 @@ local function buildDailyTab(state, t)
                         }),
                     }),
                 }),
-                Theme.button(t, {
-                    text = "✕",
-                    variant = "danger",
-                    width = 30,
-                    compact = true,
-                    tooltip = "Remove Daily Quest",
-                    onClick = function()
-                        Storage.mutate(function(s)
-                            Rpg.removeDailyQuest(s, q.id)
-                            return {}
-                        end)
-                        render()
-                    end,
+                ui.row({ key = "dq_act_" .. q.id, width = 76, gap = 4, align = "center", justify = "end" }, {
+                    Theme.button(t, {
+                        key = "dq_ed_" .. q.id,
+                        text = "Edit",
+                        fontSize = 11,
+                        variant = isEditing and "primary" or "default",
+                        width = 44,
+                        height = 28,
+                        compact = true,
+                        tooltip = "Edit Quest",
+                        onClick = function()
+                            editingQuestId = q.id
+                            editingQuestKind = "daily"
+                            questKind = "daily"
+                            questTitle = q.title
+                            questStat = q.stat
+                            questRank = q.rank or "C"
+                            formSeq = formSeq + 1
+                            render()
+                        end,
+                    }),
+                    Theme.button(t, {
+                        key = "dq_del_" .. q.id,
+                        text = "X",
+                        fontSize = 11,
+                        variant = "danger",
+                        width = 28,
+                        height = 28,
+                        compact = true,
+                        tooltip = "Remove Daily Quest",
+                        onClick = function()
+                            Storage.mutate(function(s)
+                                Rpg.removeDailyQuest(s, q.id)
+                                return {}
+                            end)
+                            if editingQuestId == q.id then clearQuestForm() end
+                            render()
+                        end,
+                    }),
                 }),
             }))
         end
     end
 
-    -- Add Daily Quest Form
+    -- One-Off Quests section (shown cleanly whenever you have any, or when adding one)
+    local oneOffs = state.oneOffQuests or {}
+    local completedOneOffs = 0
+    for _, oq in ipairs(oneOffs) do
+        if oq.done then completedOneOffs = completedOneOffs + 1 end
+    end
+
+    if #oneOffs > 0 then
+        local headerRight = {}
+        if completedOneOffs > 0 then
+            table.insert(headerRight, Theme.button(t, {
+                text = "Clear Done (" .. tostring(completedOneOffs) .. ")",
+                compact = true,
+                onClick = function()
+                    Storage.mutate(function(s)
+                        Rpg.clearCompletedOneOffs(s)
+                        return {}
+                    end)
+                    render()
+                end,
+            }))
+        end
+        table.insert(nodes, ui.row({ justify = "space_between", align = "center", paddingH = 2 }, {
+            ui.label({ text = "[ ONE-OFF QUESTS ]", fontSize = 12, fontWeight = "bold", color = t.accent }),
+            ui.row({ gap = 4 }, headerRight),
+        }))
+
+        for _, q in ipairs(oneOffs) do
+            local isEditing = (editingQuestId == q.id and editingQuestKind == "oneoff")
+            table.insert(nodes, ui.row({
+                key = "oq_row_" .. q.id,
+                fill = isEditing and t.cardFillStrong or t.cardFill,
+                border = isEditing and t.accent or t.cardBorder,
+                borderWidth = 1,
+                radius = t.cardRadius,
+                paddingH = 8,
+                paddingV = 7,
+                gap = 8,
+                align = "center",
+                justify = "space_between",
+            }, {
+                Theme.button(t, {
+                    key = "oq_chk_" .. q.id,
+                    text = q.done and "✓" or " ",
+                    variant = q.done and "primary" or "default",
+                    width = 30,
+                    height = 28,
+                    compact = true,
+                    onClick = function()
+                        Storage.mutate(function(s)
+                            return Rpg.toggleOneOffQuest(s, q.id)
+                        end)
+                        render()
+                    end,
+                }),
+                ui.column({ key = "oq_info_" .. q.id, flexGrow = 1, gap = 2 }, {
+                    ui.label({
+                        text = q.title,
+                        fontSize = 13,
+                        fontWeight = q.done and "normal" or "bold",
+                        color = q.done and t.muted or t.textBright,
+                    }),
+                    ui.row({ gap = 6, align = "center" }, {
+                        Theme.rankPill(t, q.rank or "C", tostring(q.rank or "C") .. "-RANK", true),
+                        ui.label({
+                            text = "[" .. tostring(q.stat) .. "]  •  One-Off",
+                            fontSize = 11,
+                            color = t.muted,
+                        }),
+                    }),
+                }),
+                ui.row({ key = "oq_act_" .. q.id, width = 76, gap = 4, align = "center", justify = "end" }, {
+                    Theme.button(t, {
+                        key = "oq_ed_" .. q.id,
+                        text = "Edit",
+                        fontSize = 11,
+                        variant = isEditing and "primary" or "default",
+                        width = 44,
+                        height = 28,
+                        compact = true,
+                        tooltip = "Edit Quest",
+                        onClick = function()
+                            editingQuestId = q.id
+                            editingQuestKind = "oneoff"
+                            questKind = "oneoff"
+                            questTitle = q.title
+                            questStat = q.stat
+                            questRank = q.rank or "C"
+                            formSeq = formSeq + 1
+                            render()
+                        end,
+                    }),
+                    Theme.button(t, {
+                        key = "oq_del_" .. q.id,
+                        text = "X",
+                        fontSize = 11,
+                        variant = "danger",
+                        width = 28,
+                        height = 28,
+                        compact = true,
+                        tooltip = "Remove Quest",
+                        onClick = function()
+                            Storage.mutate(function(s)
+                                Rpg.removeOneOffQuest(s, q.id)
+                                return {}
+                            end)
+                            if editingQuestId == q.id then clearQuestForm() end
+                            render()
+                        end,
+                    }),
+                }),
+            }))
+        end
+    end
+
+    -- Add / Edit Quest Form
+    local formButtons = {
+        Theme.button(t, {
+            text = editingQuestId and "Save Changes" or (questKind == "oneoff" and "Add One-Off Quest" or "Add Daily Quest"),
+            variant = "primary",
+            flexGrow = 1,
+            onClick = submitQuestForm,
+        }),
+    }
+    if editingQuestId then
+        table.insert(formButtons, Theme.button(t, {
+            text = "Cancel",
+            width = 76,
+            onClick = function()
+                clearQuestForm()
+                render()
+            end,
+        }))
+    end
+
+    local formNodes = {
+        ui.row({ justify = "space_between", align = "center" }, {
+            ui.label({
+                text = editingQuestId and "EDIT QUEST" or "+ NEW QUEST",
+                fontSize = 12,
+                fontWeight = "bold",
+                color = t.accent,
+            }),
+            not editingQuestId and ui.row({ gap = 5 }, {
+                Theme.button(t, {
+                    text = "Daily",
+                    variant = (questKind == "daily") and "primary" or "default",
+                    compact = true,
+                    onClick = function()
+                        questKind = "daily"
+                        render()
+                    end,
+                }),
+                Theme.button(t, {
+                    text = "One-Off",
+                    variant = (questKind == "oneoff") and "primary" or "default",
+                    compact = true,
+                    onClick = function()
+                        questKind = "oneoff"
+                        render()
+                    end,
+                }),
+            }) or ui.label({
+                text = (editingQuestKind == "oneoff") and "One-Off" or "Daily",
+                fontSize = 11,
+                color = t.muted,
+            }),
+        }),
+        Theme.input(t, {
+            key = "quest_title_" .. tostring(formSeq),
+            value = questTitle,
+            placeholder = (questKind == "oneoff") and "e.g., Ship PR, Finish assignment..." or "e.g., Workout 30m, Read 20 pages...",
+            onChange = function(v) questTitle = v end,
+            onSubmit = function(v)
+                questTitle = v
+                submitQuestForm()
+            end,
+        }),
+        statPickerRow(state, questStat, function(k) questStat = k end, t),
+        difficultyPicker(questRank, function(r) questRank = r end, t),
+        ui.row({ gap = 8 }, formButtons),
+    }
+
     table.insert(nodes, ui.column({
         fill = t.cardFillStrong,
-        border = t.cardBorder,
+        border = editingQuestId and t.accent or t.cardBorder,
         borderWidth = 1,
         radius = t.cardRadius,
         padding = 12,
         gap = 8,
-    }, {
-        ui.label({ text = "+ NEW DAILY QUEST", fontSize = 12, fontWeight = "bold", color = t.accent }),
-        Theme.input(t, {
-            key = "daily_title_" .. tostring(formSeq),
-            value = "",
-            placeholder = "e.g., Workout 30m, Read 20 pages...",
-            onChange = function(v) dailyTitle = v end,
-            onSubmit = function(v)
-                dailyTitle = v
-                if dailyTitle ~= "" then
-                    Storage.mutate(function(s)
-                        Rpg.addDailyQuest(s, dailyTitle, dailyStat, dailyRank)
-                        return {}
-                    end)
-                    dailyTitle = ""
-                    formSeq = formSeq + 1
-                    render()
-                end
-            end,
-        }),
-        statPickerRow(state, dailyStat, function(k) dailyStat = k end, t),
-        difficultyPicker(dailyRank, function(r) dailyRank = r end, t),
-        Theme.button(t, {
-            text = "Add Daily Quest",
-            variant = "primary",
-            onClick = function()
-                if dailyTitle ~= "" then
-                    Storage.mutate(function(s)
-                        Rpg.addDailyQuest(s, dailyTitle, dailyStat, dailyRank)
-                        return {}
-                    end)
-                    dailyTitle = ""
-                    formSeq = formSeq + 1
-                    render()
-                end
-            end,
-        }),
-    }))
+    }, formNodes))
 
     return ui.column({ gap = 8 }, nodes)
+end
+
+local function submitHabitForm()
+    if habitTitle == "" then return end
+    if editingHabitId then
+        Storage.mutate(function(s)
+            Rpg.updateHabit(s, editingHabitId, habitTitle, habitStat, habitRank)
+            return {}
+        end)
+    else
+        Storage.mutate(function(s)
+            Rpg.addHabit(s, habitTitle, habitStat, habitRank)
+            return {}
+        end)
+    end
+    clearHabitForm()
+    render()
 end
 
 local function buildHabitsTab(state, t)
     local nodes = {
         ui.label({
-            text = "[ QUICK HABITS ]  Tap +1 anytime to log reps & earn instant XP",
+            text = "[ QUICK HABITS ]  Tap +1 anytime to log reps",
             fontSize = 12,
             fontWeight = "bold",
             color = t.accent,
@@ -482,123 +727,155 @@ local function buildHabitsTab(state, t)
         table.insert(nodes, ui.label({ text = "No Quick Habits yet. Create one below!", fontSize = 12, color = t.muted }))
     else
         for _, h in ipairs(state.habits) do
-            local habitActions = {}
-            if (h.todayCount or 0) > 0 then
-                table.insert(habitActions, Theme.button(t, {
-                    text = "-1",
-                    variant = "default",
-                    width = 34,
-                    compact = true,
-                    tooltip = "Undo 1x " .. h.title,
-                    onClick = function()
-                        Storage.mutate(function(s)
-                            Rpg.undoHabit(s, h.id)
-                            return {}
-                        end)
-                        render()
-                    end,
-                }))
-            end
-            table.insert(habitActions, Theme.button(t, {
-                text = "+1",
-                variant = "primary",
-                width = 38,
-                compact = true,
-                tooltip = "Log " .. h.title,
-                onClick = function()
-                    Storage.mutate(function(s)
-                        return Rpg.triggerHabit(s, h.id)
-                    end)
-                    render()
-                end,
-            }))
-            table.insert(habitActions, Theme.button(t, {
-                text = "✕",
-                variant = "danger",
-                width = 30,
-                compact = true,
-                tooltip = "Remove Habit",
-                onClick = function()
-                    Storage.mutate(function(s)
-                        Rpg.removeHabit(s, h.id)
-                        return {}
-                    end)
-                    render()
-                end,
-            }))
+            local isEditing = (editingHabitId == h.id)
+            local canUndo = (h.todayCount or 0) > 0
 
             table.insert(nodes, ui.row({
-                fill = t.cardFill,
-                border = t.cardBorder,
+                key = "hb_row_" .. h.id,
+                fill = isEditing and t.cardFillStrong or t.cardFill,
+                border = isEditing and t.accent or t.cardBorder,
                 borderWidth = 1,
                 radius = t.cardRadius,
-                paddingH = 10,
-                paddingV = 8,
-                gap = 6,
+                paddingH = 8,
+                paddingV = 7,
+                gap = 8,
                 align = "center",
                 justify = "space_between",
             }, {
-                ui.column({ flexGrow = 1, gap = 2 }, {
+                ui.column({ key = "hb_info_" .. h.id, flexGrow = 1, gap = 2 }, {
                     ui.label({ text = h.title, fontSize = 13, fontWeight = "bold", color = t.textBright }),
                     ui.row({ gap = 6, align = "center" }, {
                         Theme.rankPill(t, h.rank or "E", tostring(h.rank or "E") .. "-RANK", true),
                         ui.label({
-                            text = "[" .. tostring(h.stat) .. "]  •  Today: " .. tostring(h.todayCount or 0) .. "  (Total: " .. tostring(h.totalCount or 0) .. ")",
+                            text = "[" .. tostring(h.stat) .. "]  •  Today: " .. tostring(h.todayCount or 0),
                             fontSize = 11,
                             color = t.muted,
                         }),
                     }),
                 }),
-                ui.row({ gap = 5, align = "center" }, habitActions),
+                -- Fixed-width action cluster with constant 4 buttons so alignment never shifts or jumps
+                ui.row({ key = "hb_act_" .. h.id, width = 148, gap = 4, align = "center", justify = "end" }, {
+                    Theme.button(t, {
+                        key = "hb_undo_" .. h.id,
+                        text = "-1",
+                        fontSize = 11,
+                        variant = "default",
+                        disabled = not canUndo,
+                        width = 30,
+                        height = 28,
+                        compact = true,
+                        tooltip = canUndo and ("Undo 1x " .. h.title) or "Nothing to undo today",
+                        onClick = function()
+                            Storage.mutate(function(s)
+                                Rpg.undoHabit(s, h.id)
+                                return {}
+                            end)
+                            render()
+                        end,
+                    }),
+                    Theme.button(t, {
+                        key = "hb_add_" .. h.id,
+                        text = "+1",
+                        fontSize = 11,
+                        variant = "primary",
+                        width = 34,
+                        height = 28,
+                        compact = true,
+                        tooltip = "Log " .. h.title,
+                        onClick = function()
+                            Storage.mutate(function(s)
+                                return Rpg.triggerHabit(s, h.id)
+                            end)
+                            render()
+                        end,
+                    }),
+                    Theme.button(t, {
+                        key = "hb_ed_" .. h.id,
+                        text = "Edit",
+                        fontSize = 11,
+                        variant = isEditing and "primary" or "default",
+                        width = 44,
+                        height = 28,
+                        compact = true,
+                        tooltip = "Edit Habit",
+                        onClick = function()
+                            editingHabitId = h.id
+                            habitTitle = h.title
+                            habitStat = h.stat
+                            habitRank = h.rank or "E"
+                            formSeq = formSeq + 1
+                            render()
+                        end,
+                    }),
+                    Theme.button(t, {
+                        key = "hb_del_" .. h.id,
+                        text = "X",
+                        fontSize = 11,
+                        variant = "danger",
+                        width = 28,
+                        height = 28,
+                        compact = true,
+                        tooltip = "Remove Habit",
+                        onClick = function()
+                            Storage.mutate(function(s)
+                                Rpg.removeHabit(s, h.id)
+                                return {}
+                            end)
+                            if editingHabitId == h.id then clearHabitForm() end
+                            render()
+                        end,
+                    }),
+                }),
             }))
         end
     end
 
-    -- Add Habit Form
+    local formButtons = {
+        Theme.button(t, {
+            text = editingHabitId and "Save Changes" or "Add Quick Habit",
+            variant = "primary",
+            flexGrow = 1,
+            onClick = submitHabitForm,
+        }),
+    }
+    if editingHabitId then
+        table.insert(formButtons, Theme.button(t, {
+            text = "Cancel",
+            width = 76,
+            onClick = function()
+                clearHabitForm()
+                render()
+            end,
+        }))
+    end
+
     table.insert(nodes, ui.column({
         fill = t.cardFillStrong,
-        border = t.cardBorder,
+        border = editingHabitId and t.accent or t.cardBorder,
         borderWidth = 1,
         radius = t.cardRadius,
         padding = 12,
         gap = 8,
     }, {
-        ui.label({ text = "+ NEW QUICK HABIT", fontSize = 12, fontWeight = "bold", color = t.accent }),
+        ui.label({
+            text = editingHabitId and "EDIT QUICK HABIT" or "+ NEW QUICK HABIT",
+            fontSize = 12,
+            fontWeight = "bold",
+            color = t.accent,
+        }),
         Theme.input(t, {
             key = "habit_title_" .. tostring(formSeq),
-            value = "",
+            value = habitTitle,
             placeholder = "e.g., +10 Pushups, +1 Water, +25m Focus...",
             onChange = function(v) habitTitle = v end,
             onSubmit = function(v)
                 habitTitle = v
-                if habitTitle ~= "" then
-                    Storage.mutate(function(s)
-                        Rpg.addHabit(s, habitTitle, habitStat, habitRank)
-                        return {}
-                    end)
-                    habitTitle = ""
-                    formSeq = formSeq + 1
-                    render()
-                end
+                submitHabitForm()
             end,
         }),
         statPickerRow(state, habitStat, function(k) habitStat = k end, t),
         difficultyPicker(habitRank, function(r) habitRank = r end, t),
-        Theme.button(t, {
-            text = "Add Quick Habit",
-            variant = "primary",
-            onClick = function()
-                if habitTitle ~= "" then
-                    Storage.mutate(function(s)
-                        Rpg.addHabit(s, habitTitle, habitStat, habitRank)
-                        return {}
-                    end)
-                    habitTitle = ""
-                    formSeq = formSeq + 1
-                    render()
-                end
-            end,
-        }),
+        ui.row({ gap = 8 }, formButtons),
     }))
 
     return ui.column({ gap = 8 }, nodes)
@@ -606,13 +883,16 @@ end
 
 render = function()
     local state = Storage.load()
-    local t = Theme.get()
-    if not Rpg.hasStat(state, dailyStat) then dailyStat = Rpg.firstStatKey(state) end
+    local t = Theme.get(state)
+    if not Rpg.hasStat(state, questStat) then questStat = Rpg.firstStatKey(state) end
     if not Rpg.hasStat(state, habitStat) then habitStat = Rpg.firstStatKey(state) end
+
+    -- Always pre-render radar in background when stats/theme change so switching to STATUS has 0ms lag
+    ensureRadarImage(state, t)
 
     local tabDefs = {
         { id = "status", label = "STATUS" },
-        { id = "daily",  label = "DAILY" },
+        { id = "quests", label = "QUESTS" },
         { id = "habits", label = "HABITS" },
     }
     local tabButtons = {}
@@ -629,8 +909,8 @@ render = function()
     end
 
     local bodyNode
-    if activeTab == "daily" then
-        bodyNode = buildDailyTab(state, t)
+    if activeTab == "quests" then
+        bodyNode = buildQuestsTab(state, t)
     elseif activeTab == "habits" then
         bodyNode = buildHabitsTab(state, t)
     else
@@ -660,4 +940,6 @@ function onOpen()
 end
 
 function onClose()
+    clearQuestForm()
+    clearHabitForm()
 end

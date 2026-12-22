@@ -1,30 +1,34 @@
 # Status Window — Noctalia Shell Plugin
 
-A manhwa-style RPG `[ STATUS ]` plugin for **Noctalia v5** (`plugin_api = 36`), accessed directly from your bar.
+A clean, manhwa-inspired RPG `[ STATUS ]` plugin for **Noctalia v5** (`plugin_api = 36`), accessed directly from your taskbar.
 
 ## Features
-- **5 Real-Life Stats (`SPI`, `MND`, `SKL`, `BDY`, `DIS`)** starting at `1`, with direct task-based growth: completing tasks and habits grows overall Level/Rank and raises the tagged stat automatically every 30 XP.
-- **2 Quest Pillars:**
-  - **Daily Quests** (auto-reset at midnight + Daily Clear Bonus + optional `[FATIGUED]` penalty toggle)
-  - **Quick Repeatable Habits** (1-click `+1` counters for instant XP & stat progress)
-- **Surfaces:**
-  - **Bar Pill (`ebadshelby/status-window:bar`)**: Left-click opens the Status Window Panel; right-click opens the Settings Panel (customize/add/rename/remove stats).
-  - **Status Window Panel (`panel`)**: Glowing cyan HUD with `STATUS`, `DAILY`, and `HABITS` tabs.
-  - **Settings Panel (`settings`)**: Add, edit, remove, or reset custom real-life stats without cluttering the Status Window.
-  - **Alert Banners (`banner`)**: Non-blocking click-through popups for `[ LEVEL UP! ]`, `[ DAILY QUEST CLEAR ]`, and `[ STATUS: FATIGUED ]`.
-- **Theme Toggle:** Switch between **Manhwa Cyan** and **Native Noctalia** in plugin settings.
+- **Customizable Real-Life Stats:** Starts with `SPI` (Spirit), `MND` (Mind), `SKL` (Skill), `BDY` (Body), and `DIS` (Discipline) at `1`. Add, rename, or remove your own stats anytime.
+- **2 Stats Display Views:**
+  - **Bars View:** Clean progress bars showing exact `0/30` XP toward the next stat level.
+  - **Radar View:** Glowing anti-aliased N-gon spider chart that adapts to any number of stats and shows a subtle dashed weekly-growth ghost outline as your stats expand.
+- **8-Tier Rank System (`E` → `SSS`):** Color-coded player ranks and fixed-XP task difficulty ranks (`E = 10`, `D = 20`, `C = 35`, `B = 60`, `A = 100`, `S = 160`, `SS = 250`, `SSS = 400`).
+- **Quests & Quick Habits (with Full Edit & Undo):**
+  - **Daily Quests:** Repeat every day with midnight auto-reset, Daily Clear Bonus, and optional `[FATIGUED]` penalty. Unchecking cleanly subtracts XP & stat gains.
+  - **One-Off Quests:** Non-repeating tasks with safe undo and automatic cleanup of completed items.
+  - **Quick Habits:** 1-click `+1` / `-1` repeatable habit counters.
+- **Unified Right-Click `[ SETTINGS ]` Panel:**
+  - **Player Name**, **Bars / Radar View**, **5 HUD Color Schemes** (`Cyan`, `Violet`, `Emerald`, `Crimson`, `Native`), **Alert Banners**, **System Sound Chimes**, **Daily Fatigue Penalty**, **Reset Progress**, and **Custom Stats**.
 
-## Local Install & Commands
+## Usage
 
 Symlinked at `~/.local/share/noctalia/plugins/status-window` → `~/dev/noctalia-status-window`.
 
+- **Left-click `Status Window`** on the bar: open/close the Status Window (`STATUS` | `QUESTS` | `HABITS`).
+- **Right-click `Status Window`** on the bar: open/close `[ SETTINGS ]` (`GENERAL` | `STATS`).
+
 ```bash
-# Enable / reload
-noctalia msg plugins enable ebadshelby/status-window
+# Reload Noctalia after manifest changes
 noctalia msg config-reload
 
-# Optional keybind to toggle the panel directly
+# Optional keybind commands
 noctalia msg panel-toggle ebadshelby/status-window:panel
+noctalia msg panel-toggle ebadshelby/status-window:settings
 
 # Preview the [ LEVEL UP! ] alert banner anytime
 noctalia msg plugin ebadshelby/status-window:engine all test-banner

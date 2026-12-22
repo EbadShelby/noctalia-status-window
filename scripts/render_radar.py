@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Render a crisp anti-aliased glowing radar/spider stat chart PNG for Status Window."""
+"""Render a crisp anti-aliased glowing radar/spider stat chart PNG for Status Window.
+Supports all HUD color presets and an optional weekly-growth ghost polygon."""
 
 import argparse
 import glob
@@ -9,7 +10,7 @@ import os
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 
-def hex_to_rgb(h: str, fallback=(86, 238, 255)):
+def hex_to_rgb(h: str, fallback=(0, 224, 255)):
     h = (h or "").strip().lstrip("#")
     if len(h) >= 6:
         try:
@@ -20,7 +21,6 @@ def hex_to_rgb(h: str, fallback=(86, 238, 255)):
 
 
 def load_font(size: int, bold: bool = False):
-    # Variable fonts (Fedora/modern Linux) + static fallbacks
     var_candidates = [
         "/usr/share/fonts/google-noto-vf/NotoSans[wght].ttf",
         "/usr/share/fonts/google-noto-vf/NotoSansMono[wght].ttf",
@@ -77,39 +77,60 @@ def polygon_points(cx, cy, radius, n, scale_fn=None):
     return pts
 
 
-def render_radar(items, out_path, mode="manhwa_cyan", accent_hex="#56EEFF", text_hex="#FFFFFF", muted_hex="#8FD3F4"):
-    # Render at 1.5x supersample (1230x840) -> Lanczos downsample to crisp 2x 820x560
+def draw_dashed_polygon(draw, pts, color, width=3, dash=14, gap=10):
+    n = len(pts)
+    for i in range(n):
+        x1, y1 = pts[i]
+        x2, y2 = pts[(i + 1) % n]
+        dx, dy = x2 - x1, y2 - y1
+        dist = math.hypot(dx, dy)
+        if dist < 1:
+            continue
+        ux, uy = dx / dist, dy / dist
+        pos = 0.0
+        while pos < dist:
+            end = min(dist, pos + dash)
+            draw.line(
+                [(x1 + ux * pos, y1 + uy * pos), (x1 + ux * end, y1 + uy * end)],
+                fill=color,
+                width=width,
+            )
+            pos += dash + gap
+
+
+def render_radar(items, out_path, mode="manhwa_cyan", accent_hex="#00E0FF", web_hex="#56E8FF",
+                 text_hex="#FFFFFF", muted_hex="#96DAF8"):
     W, H = 1230, 840
     cx, cy = W / 2, H / 2 + 12
-    radius = 278
+    radius = 272
 
     n = len(items)
     if n < 3:
         return
 
-    if mode == "noctalia":
-        accent = hex_to_rgb(accent_hex, (137, 180, 250))
-        core = tuple(min(255, int(c + (255 - c) * 0.55)) for c in accent)
-        text_rgb = hex_to_rgb(text_hex, (235, 240, 255))
-        muted_rgb = hex_to_rgb(muted_hex, (170, 180, 200))
-        web_rgb = text_rgb
-        fill_alpha = 82
-    else:
-        accent = (0, 224, 255)       # #00E0FF electric cyan
-        core = (212, 253, 255)       # #D4FDFF neon white-cyan core
-        text_rgb = (255, 255, 255)
-        muted_rgb = (150, 218, 248)
-        web_rgb = (86, 232, 255)
-        fill_alpha = 92
+    accent = hex_to_rgb(accent_hex, (0, 224, 255))
+    core = tuple(min(255, int(c + (255 - c) * 0.62)) for c in accent)
+    text_rgb = hex_to_rgb(text_hex, (255, 255, 255))
+    muted_rgb = hex_to_rgb(muted_hex, (150, 218, 248))
+    web_rgb = hex_to_rgb(web_hex, accent) if mode != "noctalia" else text_rgb
+    fill_alpha = 82 if mode == "noctalia" else 92
 
-    # Effective stat value includes partial progress/30 so every quest nudges the vertex outward
     eff_vals = []
+    base_vals = []
+    has_growth = False
     for it in items:
         v = float(it.get("value", 1))
         p = float(it.get("progress", 0)) / 30.0
-        eff_vals.append(max(0.0, v + p))
+        eff = max(0.0, v + p)
+        bv = float(it.get("baseValue", v))
+        bp = float(it.get("baseProgress", p * 30.0)) / 30.0
+        base = max(0.0, bv + bp)
+        eff_vals.append(eff)
+        base_vals.append(base)
+        if eff - base > 0.08:
+            has_growth = True
 
-    max_val = max(eff_vals) if eff_vals else 1.0
+    max_val = max(eff_vals + base_vals) if eff_vals else 1.0
     scale_max = max(5.0, math.ceil(max_val * 1.2))
 
     def norm(v):
@@ -119,7 +140,7 @@ def render_radar(items, out_path, mode="manhwa_cyan", accent_hex="#56EEFF", text
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
-    # 1. Concentric polygon web rings (4 tiers)
+    # 1. Concentric 4-tier polygon web rings
     rings = [0.25, 0.50, 0.75, 1.0]
     for idx, rf in enumerate(rings):
         pts = polygon_points(cx, cy, radius * rf, n)
@@ -133,15 +154,22 @@ def render_radar(items, out_path, mode="manhwa_cyan", accent_hex="#56EEFF", text
     for (vx, vy) in outer_pts:
         draw.line([(cx, cy), (vx, vy)], fill=(*web_rgb, 64), width=2)
 
-    # 3. Data polygon
+    # 3. Optional subtle dashed weekly-baseline ghost polygon (visible once you grow this week!)
+    if has_growth:
+        ghost_pts = polygon_points(cx, cy, radius, n, lambda i: norm(base_vals[i]))
+        ghost_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        gd = ImageDraw.Draw(ghost_layer)
+        gd.polygon(ghost_pts, fill=(*text_rgb, 24))
+        draw_dashed_polygon(gd, ghost_pts, (*text_rgb, 145), width=3, dash=14, gap=10)
+        img.alpha_composite(ghost_layer)
+
+    # 4. Current glowing data polygon
     data_pts = polygon_points(cx, cy, radius, n, lambda i: norm(eff_vals[i]))
 
-    # Translucent interior polygon fill
     poly_fill = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(poly_fill).polygon(data_pts, fill=(*accent, fill_alpha))
     img.alpha_composite(poly_fill)
 
-    # Batched multi-pass neon glow (outline + all vertex dots in just 2 fast blur passes!)
     glow_wide = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gwd = ImageDraw.Draw(glow_wide)
     gwd.polygon(data_pts, outline=(*accent, 235), width=14)
@@ -158,7 +186,6 @@ def render_radar(items, out_path, mode="manhwa_cyan", accent_hex="#56EEFF", text
     glow_mid = glow_mid.filter(ImageFilter.GaussianBlur(4))
     img.alpha_composite(glow_mid)
 
-    # Crisp neon core stroke + vertex dots
     core_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     cd = ImageDraw.Draw(core_layer)
     cd.polygon(data_pts, outline=(*core, 255), width=4)
@@ -166,10 +193,10 @@ def render_radar(items, out_path, mode="manhwa_cyan", accent_hex="#56EEFF", text
         cd.ellipse([dx - 6, dy - 6, dx + 6, dy + 6], fill=(*core, 255))
     img.alpha_composite(core_layer)
 
-    # 4. Crisp Vertex Labels around the outer polygon
-    font_code = load_font(34, bold=True)
-    font_val = load_font(34, bold=True)
-    font_name = load_font(22, bold=False)
+    # 5. Crisp Vertex Labels (adapt font size gently if user has 7+ custom stats)
+    font_code = load_font(30 if n >= 7 else 34, bold=True)
+    font_val = load_font(30 if n >= 7 else 34, bold=True)
+    font_name = load_font(20 if n >= 7 else 22, bold=False)
 
     label_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ld = ImageDraw.Draw(label_layer)
@@ -177,7 +204,7 @@ def render_radar(items, out_path, mode="manhwa_cyan", accent_hex="#56EEFF", text
     for i, it in enumerate(items):
         angle = -math.pi / 2 + (2 * math.pi * i / n)
         ca, sa = math.cos(angle), math.sin(angle)
-        pad_x = 112 if abs(ca) > 0.35 else 60
+        pad_x = 114 if abs(ca) > 0.35 else 60
         pad_y = 66 if abs(sa) > 0.35 else 48
         lx = cx + (radius + pad_x) * ca
         ly = cy + (radius + pad_y) * sa
@@ -196,23 +223,15 @@ def render_radar(items, out_path, mode="manhwa_cyan", accent_hex="#56EEFF", text
         top_w = cw + gap + vw
         top_h = max(cb[3] - cb[1], vb[3] - vb[1])
 
-        tx = lx - top_w / 2
-        ty = ly - top_h / 2 - 12
+        tx = max(18, min(W - top_w - 18, lx - top_w / 2))
+        ty = max(14, min(H - top_h - 40, ly - top_h / 2 - 12))
 
-        tx = max(20, min(W - top_w - 20, tx))
-        ty = max(14, min(H - top_h - 40, ty))
-
-        # Subtle drop shadow
         ld.text((tx + 2, ty + 2), code_txt, font=font_code, fill=(0, 10, 26, 200))
         ld.text((tx + cw + gap + 2, ty + 2), val_txt, font=font_val, fill=(0, 10, 26, 200))
-
-        # Main code (cyan/accent) + value (bright white)
         ld.text((tx, ty), code_txt, font=font_code, fill=(*accent, 255))
         ld.text((tx + cw + gap, ty), val_txt, font=font_val, fill=(*text_rgb, 255))
 
-        # Full stat name underneath
-        nx = tx + (top_w - nw) / 2
-        nx = max(20, min(W - nw - 20, nx))
+        nx = max(18, min(W - nw - 18, tx + (top_w - nw) / 2))
         ny = ty + top_h + 8
         ld.text((nx + 1, ny + 1), name_txt, font=font_name, fill=(0, 10, 26, 175))
         ld.text((nx, ny), name_txt, font=font_name, fill=(*muted_rgb, 240))
@@ -237,16 +256,25 @@ def render_radar(items, out_path, mode="manhwa_cyan", accent_hex="#56EEFF", text
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--data", required=True, help="JSON list of {key, name, value, progress}")
+    p.add_argument("--data", required=True, help="JSON list of {key, name, value, progress, baseValue, baseProgress}")
     p.add_argument("--out", required=True, help="Output PNG path")
     p.add_argument("--mode", default="manhwa_cyan")
-    p.add_argument("--accent", default="#56EEFF")
+    p.add_argument("--accent", default="#00E0FF")
+    p.add_argument("--web", default="#56E8FF")
     p.add_argument("--text", default="#FFFFFF")
-    p.add_argument("--muted", default="#8FD3F4")
+    p.add_argument("--muted", default="#96DAF8")
     args = p.parse_args()
 
     items = json.loads(args.data)
-    render_radar(items, args.out, mode=args.mode, accent_hex=args.accent, text_hex=args.text, muted_hex=args.muted)
+    render_radar(
+        items,
+        args.out,
+        mode=args.mode,
+        accent_hex=args.accent,
+        web_hex=args.web,
+        text_hex=args.text,
+        muted_hex=args.muted,
+    )
 
 
 if __name__ == "__main__":

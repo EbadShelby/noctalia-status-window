@@ -2,6 +2,7 @@
 -- Dramatic Click-Through Alert Banner ([[layer]]).
 -- Pure native UI glowing double-border frame (zero PNG images).
 
+local Storage = require("./lib/storage.luau")
 local Theme = require("./lib/theme.luau")
 
 local BANNER_WIDTH = 480
@@ -16,7 +17,8 @@ local payload = {
 }
 
 local function render()
-    local t = Theme.get()
+    local state = Storage.load()
+    local t = Theme.get(state)
 
     local titleColor = t.textBright
     local borderCol = t.frameBorder

@@ -1,12 +1,1 @@
-{
-  "settings.player_name.label": "Player Name",
-  "settings.player_name.desc": "Displayed on your Status Window and bar tooltip.",
-  "settings.theme.label": "HUD Visual Theme",
-  "settings.theme.desc": "Choose between glowing Manhwa Cyan borders or native Noctalia palette colors.",
-  "settings.theme.manhwa_cyan": "Manhwa Cyan (Glowing Borders)",
-  "settings.theme.noctalia": "Native Noctalia Theme",
-  "settings.penalty_enabled.label": "Daily Penalty & Fatigue Mode",
-  "settings.penalty_enabled.desc": "Missing a full Daily Quest clear applies a cosmetic [FATIGUED] status until your next clear.",
-  "settings.show_banners.label": "Show Alert Banners",
-  "settings.show_banners.desc": "Display floating [LEVEL UP!] and [DAILY CLEAR] overlay banners."
-}
+{}

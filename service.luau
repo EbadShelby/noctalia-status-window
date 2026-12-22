@@ -11,7 +11,7 @@ local function syncAndCheckReset()
     if didReset then
         Storage.save(state)
         for _, ev in ipairs(events) do
-            Storage.triggerBanner(ev)
+            Storage.triggerBanner(ev, state)
         end
     else
         Storage.publishSummary(state)

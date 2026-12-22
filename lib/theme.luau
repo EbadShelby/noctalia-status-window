@@ -1,70 +1,39 @@
 --!nonstrict
--- Shared theme palettes & pure-UI glowing manhwa components (zero PNG images).
+-- Shared theme palettes (4 glowing manhwa HUD presets + Native Noctalia) & pure-UI components.
 
 local Theme = {}
 
-function Theme.get()
-    local mode = noctalia.getConfig("theme") or "manhwa_cyan"
-    if mode == "noctalia" then
-        return {
-            isManhwa = false,
-            auraFill = "primary/0.10",
-            auraBorder = "primary/0.35",
-            bodyFill = "surface/0.94",
-            panelFill = "surface/0.0",
-            frameBorder = "outline_variant",
-            cardFill = "surface_variant/0.55",
-            cardFillStrong = "surface_variant/0.82",
-            cardBorder = "outline_variant",
-            inputFill = "surface_variant/0.70",
-            inputBorder = "outline",
-            btnFill = "surface_variant",
-            btnBorder = "outline_variant",
-            btnText = "on_surface",
-            btnPrimaryFill = "primary",
-            btnPrimaryBorder = "primary",
-            btnPrimaryText = "on_primary",
-            btnDangerFill = "error/0.20",
-            btnDangerBorder = "error/0.60",
-            btnDangerText = "error",
-            accent = "primary",
-            accentBright = "primary",
-            accentSoft = "primary/0.20",
-            text = "on_surface",
-            textBright = "on_surface",
-            muted = "on_surface_variant",
-            track = "surface_variant",
-            xpFill = "primary",
-            gold = "tertiary",
-            success = "primary",
-            danger = "error",
-            radius = 10,
-            cardRadius = 8,
-        }
-    end
+Theme.PRESETS = {
+    { id = "manhwa_cyan",   label = "Cyan",    accent = "#56EEFF" },
+    { id = "shadow_violet", label = "Violet",  accent = "#C48AFF" },
+    { id = "emerald",       label = "Emerald", accent = "#4CF5B8" },
+    { id = "crimson",       label = "Crimson", accent = "#FF5C84" },
+    { id = "noctalia",      label = "Native",  accent = "#A0B8D8" },
+}
 
-    -- Cohesive Electric-Cyan Holographic System palette (zero Catppuccin mismatch)
-    return {
+local PALETTES = {
+    manhwa_cyan = {
+        id = "manhwa_cyan",
         isManhwa = true,
-        auraFill = "#00D8FF22",         -- soft outer cyan glow halo
-        auraBorder = "#00E5FF66",       -- outer glow ring
-        bodyFill = "#062958EA",         -- deep translucent cobalt-navy glass
-        panelFill = "#062958EE",        -- consistent panel backdrop
-        frameBorder = "#6CF4FF",        -- crisp glowing cyan frame border
-        cardFill = "#041B3BD9",         -- sleek dark-blue cards
-        cardFillStrong = "#05224AE6",   -- elevated header & form cards
-        cardBorder = "#2EDBFF66",       -- subtle cyan card hairline
-        inputFill = "#02132CEB",        -- abyssal navy text field
-        inputBorder = "#3BE0FF88",      -- crisp cyan input border
-        btnFill = "#06254FD9",          -- inactive button / chip
-        btnBorder = "#35D6FF66",        -- subtle cyan button outline
-        btnText = "#C8F3FF",            -- cool ice-cyan label
-        btnPrimaryFill = "#0899DCEE",   -- active tab / selected chip / primary CTA
-        btnPrimaryBorder = "#8CF9FF",   -- glowing bright cyan edge
-        btnPrimaryText = "#FFFFFF",     -- pure white bold label
-        btnDangerFill = "#2C1026C8",    -- subtle dark-crimson delete button
-        btnDangerBorder = "#FF5E7E66",  -- crimson hairline
-        btnDangerText = "#FF8FA3",      -- soft rose-red glyph
+        auraFill = "#00D8FF22",
+        auraBorder = "#00E5FF66",
+        bodyFill = "#062958EA",
+        panelFill = "#062958EE",
+        frameBorder = "#6CF4FF",
+        cardFill = "#041B3BD9",
+        cardFillStrong = "#05224AE6",
+        cardBorder = "#2EDBFF66",
+        inputFill = "#02132CEB",
+        inputBorder = "#3BE0FF88",
+        btnFill = "#06254FD9",
+        btnBorder = "#35D6FF66",
+        btnText = "#C8F3FF",
+        btnPrimaryFill = "#0899DCEE",
+        btnPrimaryBorder = "#8CF9FF",
+        btnPrimaryText = "#FFFFFF",
+        btnDangerFill = "#2C1026C8",
+        btnDangerBorder = "#FF5E7E66",
+        btnDangerText = "#FF8FA3",
         accent = "#56EEFF",
         accentBright = "#C4FDFF",
         accentSoft = "#00E0FF38",
@@ -76,12 +45,185 @@ function Theme.get()
         gold = "#FFE26A",
         success = "#5CFFB5",
         danger = "#FF6B84",
+        radarAccent = "#00E0FF",
+        radarWeb = "#56E8FF",
+        radarText = "#FFFFFF",
+        radarMuted = "#96DAF8",
         radius = 6,
         cardRadius = 4,
-    }
+    },
+    shadow_violet = {
+        id = "shadow_violet",
+        isManhwa = true,
+        auraFill = "#A855FF24",
+        auraBorder = "#C07CFF66",
+        bodyFill = "#180F38EC",
+        panelFill = "#180F38F0",
+        frameBorder = "#C78BFF",
+        cardFill = "#11092BD9",
+        cardFillStrong = "#190E3CE8",
+        cardBorder = "#A66BFF66",
+        inputFill = "#0B061EEB",
+        inputBorder = "#B37BFF88",
+        btnFill = "#1D1142D9",
+        btnBorder = "#9F6BFF66",
+        btnText = "#E2CCFF",
+        btnPrimaryFill = "#7C3AEDEE",
+        btnPrimaryBorder = "#DEC0FF",
+        btnPrimaryText = "#FFFFFF",
+        btnDangerFill = "#331024C8",
+        btnDangerBorder = "#FF5E7E66",
+        btnDangerText = "#FF8FA3",
+        accent = "#C48AFF",
+        accentBright = "#EEDBFF",
+        accentSoft = "#A855FF38",
+        text = "#F6EEFF",
+        textBright = "#FFFFFF",
+        muted = "#B89CE0",
+        track = "#0B0520E6",
+        xpFill = "#BC7CFF",
+        gold = "#FFE26A",
+        success = "#5CFFB5",
+        danger = "#FF6B84",
+        radarAccent = "#B66BFF",
+        radarWeb = "#B882FF",
+        radarText = "#FFFFFF",
+        radarMuted = "#C0A4E8",
+        radius = 6,
+        cardRadius = 4,
+    },
+    emerald = {
+        id = "emerald",
+        isManhwa = true,
+        auraFill = "#10F0A020",
+        auraBorder = "#3DF5B866",
+        bodyFill = "#062D28EC",
+        panelFill = "#062D28F0",
+        frameBorder = "#5CF7C2",
+        cardFill = "#041F1CD9",
+        cardFillStrong = "#062925E8",
+        cardBorder = "#2EE0A866",
+        inputFill = "#021614EB",
+        inputBorder = "#3CE8B288",
+        btnFill = "#07302BD9",
+        btnBorder = "#34DCA866",
+        btnText = "#C8FFEE",
+        btnPrimaryFill = "#0D9E72EE",
+        btnPrimaryBorder = "#94FFE0",
+        btnPrimaryText = "#FFFFFF",
+        btnDangerFill = "#2E1120C8",
+        btnDangerBorder = "#FF5E7E66",
+        btnDangerText = "#FF8FA3",
+        accent = "#4CF5B8",
+        accentBright = "#C4FFEA",
+        accentSoft = "#10F0A038",
+        text = "#ECFFF8",
+        textBright = "#FFFFFF",
+        muted = "#8CD6BE",
+        track = "#021816E6",
+        xpFill = "#42F5B3",
+        gold = "#FFE26A",
+        success = "#6CFFB8",
+        danger = "#FF6B84",
+        radarAccent = "#26F0A8",
+        radarWeb = "#4CF0B8",
+        radarText = "#FFFFFF",
+        radarMuted = "#94DAC2",
+        radius = 6,
+        cardRadius = 4,
+    },
+    crimson = {
+        id = "crimson",
+        isManhwa = true,
+        auraFill = "#FF386424",
+        auraBorder = "#FF5C8066",
+        bodyFill = "#2A0B18EC",
+        panelFill = "#2A0B18F0",
+        frameBorder = "#FF6E90",
+        cardFill = "#1C0711D9",
+        cardFillStrong = "#260A17E8",
+        cardBorder = "#FF4D7766",
+        inputFill = "#14040CEB",
+        inputBorder = "#FF5E8488",
+        btnFill = "#300E1ED9",
+        btnBorder = "#FF547C66",
+        btnText = "#FFD0DC",
+        btnPrimaryFill = "#C91C4AEE",
+        btnPrimaryBorder = "#FFA8BE",
+        btnPrimaryText = "#FFFFFF",
+        btnDangerFill = "#3D0A18C8",
+        btnDangerBorder = "#FF5E7E88",
+        btnDangerText = "#FF9EB5",
+        accent = "#FF6B8E",
+        accentBright = "#FFD4DF",
+        accentSoft = "#FF386438",
+        text = "#FFF0F4",
+        textBright = "#FFFFFF",
+        muted = "#E09EB0",
+        track = "#16050DE6",
+        xpFill = "#FF5C84",
+        gold = "#FFE26A",
+        success = "#5CFFB5",
+        danger = "#FF6B84",
+        radarAccent = "#FF4772",
+        radarWeb = "#FF6E90",
+        radarText = "#FFFFFF",
+        radarMuted = "#E2A2B4",
+        radius = 6,
+        cardRadius = 4,
+    },
+    noctalia = {
+        id = "noctalia",
+        isManhwa = false,
+        auraFill = "primary/0.10",
+        auraBorder = "primary/0.35",
+        bodyFill = "surface/0.94",
+        panelFill = "surface/0.0",
+        frameBorder = "outline_variant",
+        cardFill = "surface_variant/0.55",
+        cardFillStrong = "surface_variant/0.82",
+        cardBorder = "outline_variant",
+        inputFill = "surface_variant/0.70",
+        inputBorder = "outline",
+        btnFill = "surface_variant",
+        btnBorder = "outline_variant",
+        btnText = "on_surface",
+        btnPrimaryFill = "primary",
+        btnPrimaryBorder = "primary",
+        btnPrimaryText = "on_primary",
+        btnDangerFill = "error/0.20",
+        btnDangerBorder = "error/0.60",
+        btnDangerText = "error",
+        accent = "primary",
+        accentBright = "primary",
+        accentSoft = "primary/0.20",
+        text = "on_surface",
+        textBright = "on_surface",
+        muted = "on_surface_variant",
+        track = "surface_variant",
+        xpFill = "primary",
+        gold = "tertiary",
+        success = "primary",
+        danger = "error",
+        radius = 10,
+        cardRadius = 8,
+    },
+}
+
+function Theme.get(stateOrMode)
+    local mode = nil
+    if type(stateOrMode) == "table" then
+        mode = stateOrMode.theme
+    elseif type(stateOrMode) == "string" then
+        mode = stateOrMode
+    end
+    if not mode or not PALETTES[mode] then
+        mode = "manhwa_cyan"
+    end
+    return PALETTES[mode]
 end
 
--- Distinct 8-tier Rank color scheme (E -> SSS), vibrant on dark glass and clean in Noctalia mode.
+-- Distinct 8-tier Rank color scheme (E -> SSS)
 local RANK_STYLES = {
     E   = { text = "#B8D0E4", border = "#7BA4C4AA", fill = "#142A44D9", activeFill = "#3A5A78EE", activeBorder = "#D2E6F7", aura = "#7BA4C455" },
     D   = { text = "#5CF2C2", border = "#3CE0AEBB", fill = "#0A3A38D9", activeFill = "#128C72EE", activeBorder = "#8CFFE0", aura = "#3CE0AE66" },
@@ -118,7 +260,6 @@ function Theme.rankPill(t, rank, labelText, compact)
     })
 end
 
--- Sleek pure-UI top/bottom neon accent bar (glowing line + 3 tech dashes)
 function Theme.accentRail(t, alignRight)
     local dashes = {
         ui.box({ width = 10, height = 3, fill = t.accentBright, radius = 1 }),
@@ -133,20 +274,23 @@ function Theme.accentRail(t, alignRight)
     return ui.row({ gap = 5, align = "center" }, { dashes[3], dashes[2], dashes[1], line })
 end
 
--- Consistent themed button: custom glowing cyan control in Manhwa mode, native ui.button in Noctalia mode.
 function Theme.button(t, opts)
     opts = opts or {}
     local variant = opts.variant or "default"
+    local disabled = opts.disabled == true
 
     if not t.isManhwa then
         local btnProps = {
             text = opts.text or "",
             variant = (variant == "danger") and "destructive" or variant,
-            onClick = opts.onClick,
+            onClick = disabled and nil or opts.onClick,
         }
+        if opts.key then btnProps.key = opts.key end
         if opts.flexGrow then btnProps.flexGrow = opts.flexGrow end
         if opts.width then btnProps.width = opts.width end
+        if opts.height then btnProps.height = opts.height end
         if opts.tooltip then btnProps.tooltip = opts.tooltip end
+        if disabled then btnProps.opacity = 0.38 end
         return ui.button(btnProps)
     end
 
@@ -171,8 +315,8 @@ function Theme.button(t, opts)
         if opts.customText then textColor = opts.customText end
     end
 
-    local padH = opts.paddingH or (opts.compact and 8 or 10)
-    local padV = opts.paddingV or (opts.compact and 5 or 7)
+    local padH = opts.paddingH or (opts.compact and 6 or 10)
+    local padV = opts.height and 0 or (opts.paddingV or (opts.compact and 5 or 7))
 
     local boxProps = {
         fill = fill,
@@ -183,10 +327,13 @@ function Theme.button(t, opts)
         paddingV = padV,
         align = "center",
         justify = "center",
-        onClick = opts.onClick,
     }
+    if not disabled and opts.onClick then boxProps.onClick = opts.onClick end
+    if disabled then boxProps.opacity = 0.35 end
+    if opts.key then boxProps.key = opts.key end
     if opts.flexGrow then boxProps.flexGrow = opts.flexGrow end
     if opts.width then boxProps.width = opts.width end
+    if opts.height then boxProps.height = opts.height end
     if opts.minWidth then boxProps.minWidth = opts.minWidth end
     if opts.tooltip then boxProps.tooltip = opts.tooltip end
 
@@ -200,7 +347,6 @@ function Theme.button(t, opts)
     })
 end
 
--- Consistent themed text input: strips native grey frame inside Manhwa mode and wraps in glowing cyan box.
 function Theme.input(t, props)
     props = props or {}
     if not t.isManhwa then
@@ -231,7 +377,6 @@ function Theme.input(t, props)
     })
 end
 
--- Wrap content in a layered glowing cyan frame (Manhwa mode) or clean native frame (Noctalia mode).
 function Theme.wrapFrame(t, opts, children)
     opts = opts or {}
     local padH = opts.paddingH or 16

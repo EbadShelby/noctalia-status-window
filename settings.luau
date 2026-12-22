@@ -1,11 +1,13 @@
 --!nonstrict
--- Dedicated Settings Panel ([[panel]] id = "settings").
--- Opened by right-clicking "Status Window" in the taskbar so the main Status Window stays clean.
--- Allows customizing, renaming, adding, removing, and resetting real-life stats.
+-- Unified Settings Panel ([[panel]] id = "settings").
+-- Opened by right-clicking "Status Window" on the taskbar.
+-- Tabs: GENERAL (Player Name, Stats View, Color Scheme, Toggles, Reset) | STATS (Custom Stats)
 
 local Rpg = require("./lib/rpg.luau")
 local Storage = require("./lib/storage.luau")
 local Theme = require("./lib/theme.luau")
+
+local activeTab = "general"
 
 local formSeq = 1
 local playerNameSeq = 1
@@ -16,8 +18,16 @@ local codeDraft = ""
 local nameDraft = ""
 local statusMsg = ""
 local statusIsErr = false
+local confirmReset = false
 
 local render -- forward declaration
+
+local function clearEditor()
+    editingKey = nil
+    codeDraft = ""
+    nameDraft = ""
+    formSeq = formSeq + 1
+end
 
 local function savePlayerName(raw)
     local trimmed = string.gsub(tostring(raw or playerNameDraft or ""), "^%s*(.-)%s*$", "%1")
@@ -37,14 +47,7 @@ local function savePlayerName(raw)
     render()
 end
 
-local function clearEditor()
-    editingKey = nil
-    codeDraft = ""
-    nameDraft = ""
-    formSeq = formSeq + 1
-end
-
-local function submitForm()
+local function submitStatForm()
     local ok, msg
     if editingKey then
         Storage.mutate(function(s)
@@ -65,9 +68,230 @@ local function submitForm()
     render()
 end
 
-render = function()
-    local state = Storage.load()
-    local t = Theme.get()
+local function toggleRow(t, title, subtitle, isOn, onToggle)
+    return ui.row({
+        fill = t.cardFill,
+        border = t.cardBorder,
+        borderWidth = 1,
+        radius = t.cardRadius,
+        paddingH = 10,
+        paddingV = 8,
+        gap = 8,
+        align = "center",
+        justify = "space_between",
+    }, {
+        ui.column({ flexGrow = 1, gap = 2 }, {
+            ui.label({ text = title, fontSize = 12, fontWeight = "bold", color = t.textBright }),
+            ui.label({ text = subtitle, fontSize = 10, color = t.muted }),
+        }),
+        Theme.button(t, {
+            text = isOn and "ON" or "OFF",
+            variant = isOn and "primary" or "default",
+            width = 56,
+            compact = true,
+            onClick = onToggle,
+        }),
+    })
+end
+
+local function buildGeneralTab(state, t)
+    local currentView = (state.statsView == "radar") and "radar" or "bars"
+    local currentTheme = state.theme or "manhwa_cyan"
+
+    -- Player Name Card
+    local nameCardChildren = {
+        ui.label({ text = "PLAYER NAME", fontSize = 11, fontWeight = "bold", color = t.accent }),
+        ui.row({ gap = 8, align = "center" }, {
+            Theme.input(t, {
+                key = "settings_player_name_" .. tostring(playerNameSeq),
+                value = state.playerName or "Player",
+                placeholder = "Enter player name...",
+                flexGrow = 1,
+                onChange = function(v) playerNameDraft = v end,
+                onSubmit = function(v) savePlayerName(v) end,
+            }),
+            Theme.button(t, {
+                text = "Save",
+                variant = "primary",
+                width = 64,
+                onClick = function() savePlayerName(playerNameDraft) end,
+            }),
+        }),
+    }
+    if playerNameMsg ~= "" then
+        table.insert(nameCardChildren, ui.label({
+            text = playerNameMsg,
+            fontSize = 11,
+            fontWeight = "bold",
+            color = (playerNameMsg == "Name cannot be empty.") and t.danger or t.success,
+        }))
+    end
+
+    -- Color Scheme Preset Buttons
+    local presetBtns = {}
+    for _, p in ipairs(Theme.PRESETS) do
+        local isSel = (currentTheme == p.id)
+        table.insert(presetBtns, Theme.button(t, {
+            text = p.label,
+            variant = isSel and "primary" or "default",
+            compact = true,
+            flexGrow = 1,
+            customBorder = (not isSel and t.isManhwa) and p.accent or nil,
+            onClick = function()
+                Storage.mutate(function(s)
+                    s.theme = p.id
+                    return {}
+                end)
+                render()
+            end,
+        }))
+    end
+
+    -- Reset Progress Row (2-step safety confirmation)
+    local resetControls
+    if confirmReset then
+        resetControls = ui.row({ gap = 6 }, {
+            Theme.button(t, {
+                text = "Confirm Reset",
+                variant = "danger",
+                flexGrow = 1,
+                onClick = function()
+                    Storage.mutate(function(s)
+                        Rpg.resetProgress(s)
+                        return {}
+                    end)
+                    confirmReset = false
+                    render()
+                end,
+            }),
+            Theme.button(t, {
+                text = "Cancel",
+                width = 76,
+                onClick = function()
+                    confirmReset = false
+                    render()
+                end,
+            }),
+        })
+    else
+        resetControls = Theme.button(t, {
+            text = "Reset Level, XP & Stats",
+            variant = "danger",
+            onClick = function()
+                confirmReset = true
+                render()
+            end,
+        })
+    end
+
+    return ui.column({ gap = 8 }, {
+        ui.column({
+            fill = t.cardFillStrong,
+            border = t.cardBorder,
+            borderWidth = 1,
+            radius = t.cardRadius,
+            padding = 10,
+            gap = 7,
+        }, nameCardChildren),
+
+        -- Stats View Switcher
+        ui.column({
+            fill = t.cardFillStrong,
+            border = t.cardBorder,
+            borderWidth = 1,
+            radius = t.cardRadius,
+            padding = 10,
+            gap = 7,
+        }, {
+            ui.label({ text = "STATS DISPLAY VIEW", fontSize = 11, fontWeight = "bold", color = t.accent }),
+            ui.row({ gap = 8 }, {
+                Theme.button(t, {
+                    text = "Bars View",
+                    variant = (currentView == "bars") and "primary" or "default",
+                    flexGrow = 1,
+                    onClick = function()
+                        Storage.mutate(function(s)
+                            s.statsView = "bars"
+                            return {}
+                        end)
+                        render()
+                    end,
+                }),
+                Theme.button(t, {
+                    text = "Radar View",
+                    variant = (currentView == "radar") and "primary" or "default",
+                    flexGrow = 1,
+                    onClick = function()
+                        Storage.mutate(function(s)
+                            s.statsView = "radar"
+                            return {}
+                        end)
+                        render()
+                    end,
+                }),
+            }),
+        }),
+
+        -- HUD Color Scheme Picker
+        ui.column({
+            fill = t.cardFillStrong,
+            border = t.cardBorder,
+            borderWidth = 1,
+            radius = t.cardRadius,
+            padding = 10,
+            gap = 7,
+        }, {
+            ui.label({ text = "HUD COLOR SCHEME", fontSize = 11, fontWeight = "bold", color = t.accent }),
+            ui.row({ gap = 5 }, presetBtns),
+        }),
+
+        -- System Behavior Toggles
+        toggleRow(t, "Alert Banners", "Floating [LEVEL UP!] & [DAILY CLEAR] popups", state.showBanners ~= false, function()
+            Storage.mutate(function(s)
+                s.showBanners = not (s.showBanners ~= false)
+                return {}
+            end)
+            render()
+        end),
+
+        toggleRow(t, "System Sound Chimes", "Soft audio chime on task clear & level up", state.soundsEnabled ~= false, function()
+            Storage.mutate(function(s)
+                s.soundsEnabled = not (s.soundsEnabled ~= false)
+                return {}, s.soundsEnabled
+            end)
+            render()
+        end),
+
+        toggleRow(t, "Daily Fatigue Penalty", "Show [FATIGUED] status if dailies are missed", state.penaltyEnabled ~= false, function()
+            Storage.mutate(function(s)
+                s.penaltyEnabled = not (s.penaltyEnabled ~= false)
+                if not s.penaltyEnabled then s.fatigued = false end
+                return {}
+            end)
+            render()
+        end),
+
+        -- Safe 2-click Reset Progress Card
+        ui.column({
+            fill = t.cardFill,
+            border = t.cardBorder,
+            borderWidth = 1,
+            radius = t.cardRadius,
+            padding = 10,
+            gap = 6,
+        }, {
+            ui.label({
+                text = confirmReset and "This resets Level, XP, & Stats to 1 (keeps your quests & custom stats)." or "RESET PROGRESS",
+                fontSize = 10,
+                fontWeight = "bold",
+                color = confirmReset and t.danger or t.muted,
+            }),
+            resetControls,
+        }),
+    })
+end
+
+local function buildStatsTab(state, t)
     local defs = Rpg.getStatDefs(state)
 
     local listNodes = {}
@@ -78,8 +302,12 @@ render = function()
 
         local actionBtns = {
             Theme.button(t, {
+                key = "st_ed_" .. key,
                 text = isEditing and "Editing" or "Edit",
+                fontSize = 11,
                 variant = isEditing and "primary" or "default",
+                width = 54,
+                height = 28,
                 compact = true,
                 onClick = function()
                     editingKey = key
@@ -93,9 +321,12 @@ render = function()
         }
         if #defs > 1 then
             table.insert(actionBtns, Theme.button(t, {
-                text = "✕",
+                key = "st_del_" .. key,
+                text = "X",
+                fontSize = 11,
                 variant = "danger",
-                width = 30,
+                width = 28,
+                height = 28,
                 compact = true,
                 tooltip = "Remove " .. sd.name,
                 onClick = function()
@@ -113,6 +344,7 @@ render = function()
         end
 
         table.insert(listNodes, ui.row({
+            key = "st_row_" .. key,
             fill = isEditing and t.cardFillStrong or t.cardFill,
             border = isEditing and t.accent or t.cardBorder,
             borderWidth = 1,
@@ -123,12 +355,12 @@ render = function()
             align = "center",
             justify = "space_between",
         }, {
-            ui.row({ gap = 8, align = "center", flexGrow = 1 }, {
+            ui.row({ key = "st_info_" .. key, gap = 8, align = "center", flexGrow = 1 }, {
                 ui.label({ text = key, fontSize = 13, fontWeight = "bold", color = t.accent }),
                 ui.label({ text = sd.name, fontSize = 13, color = t.textBright }),
                 ui.label({ text = "Lv." .. tostring(val), fontSize = 11, color = t.muted }),
             }),
-            ui.row({ gap = 6, align = "center" }, actionBtns),
+            ui.row({ key = "st_act_" .. key, width = 88, gap = 6, align = "center", justify = "end" }, actionBtns),
         }))
     end
 
@@ -137,7 +369,7 @@ render = function()
             text = editingKey and "Save Stat" or "Add Stat",
             variant = "primary",
             flexGrow = 1,
-            onClick = submitForm,
+            onClick = submitStatForm,
         }),
     }
     if editingKey then
@@ -167,7 +399,7 @@ render = function()
                 onChange = function(v) codeDraft = v end,
                 onSubmit = function(v)
                     codeDraft = v
-                    submitForm()
+                    submitStatForm()
                 end,
             }),
             Theme.input(t, {
@@ -178,7 +410,7 @@ render = function()
                 onChange = function(v) nameDraft = v end,
                 onSubmit = function(v)
                     nameDraft = v
-                    submitForm()
+                    submitStatForm()
                 end,
             }),
         }),
@@ -199,92 +431,7 @@ render = function()
         }))
     end
 
-    local currentView = (state.statsView == "radar") and "radar" or "bars"
-
-    local nameCardChildren = {
-        ui.label({ text = "PLAYER NAME", fontSize = 12, fontWeight = "bold", color = t.accent }),
-        ui.row({ gap = 8, align = "center" }, {
-            Theme.input(t, {
-                key = "settings_player_name_" .. tostring(playerNameSeq),
-                value = state.playerName or "Player",
-                placeholder = "Enter player name...",
-                flexGrow = 1,
-                onChange = function(v) playerNameDraft = v end,
-                onSubmit = function(v) savePlayerName(v) end,
-            }),
-            Theme.button(t, {
-                text = "Save",
-                variant = "primary",
-                width = 68,
-                onClick = function() savePlayerName(playerNameDraft) end,
-            }),
-        }),
-    }
-    if playerNameMsg ~= "" then
-        table.insert(nameCardChildren, ui.label({
-            text = playerNameMsg,
-            fontSize = 11,
-            fontWeight = "bold",
-            color = (playerNameMsg == "Name cannot be empty.") and t.danger or t.success,
-        }))
-    end
-
-    local scrollChildren = {
-        -- Player Name Card
-        ui.column({
-            fill = t.cardFillStrong,
-            border = t.cardBorder,
-            borderWidth = 1,
-            radius = t.cardRadius,
-            padding = 12,
-            gap = 8,
-        }, nameCardChildren),
-
-        -- Stats View Mode Switcher (Bars vs Radar Web)
-        ui.column({
-            fill = t.cardFillStrong,
-            border = t.cardBorder,
-            borderWidth = 1,
-            radius = t.cardRadius,
-            padding = 12,
-            gap = 8,
-        }, {
-            ui.row({ justify = "space_between", align = "center" }, {
-                ui.label({ text = "STATS DISPLAY VIEW", fontSize = 12, fontWeight = "bold", color = t.accent }),
-                ui.label({
-                    text = (currentView == "radar") and "Radar Web" or "Progress Bars",
-                    fontSize = 11,
-                    color = t.muted,
-                }),
-            }),
-            ui.row({ gap = 8 }, {
-                Theme.button(t, {
-                    text = "Bars View",
-                    variant = (currentView == "bars") and "primary" or "default",
-                    flexGrow = 1,
-                    onClick = function()
-                        Storage.mutate(function(s)
-                            s.statsView = "bars"
-                            return {}
-                        end)
-                        render()
-                    end,
-                }),
-                Theme.button(t, {
-                    text = "Radar View",
-                    variant = (currentView == "radar") and "primary" or "default",
-                    flexGrow = 1,
-                    onClick = function()
-                        Storage.mutate(function(s)
-                            s.statsView = "radar"
-                            return {}
-                        end)
-                        render()
-                    end,
-                }),
-            }),
-        }),
-
+    local nodes = {
         ui.row({ justify = "space_between", align = "center" }, {
             ui.label({ text = "CUSTOM STATS (" .. tostring(#defs) .. ")", fontSize = 12, fontWeight = "bold", color = t.accent }),
             Theme.button(t, {
@@ -306,10 +453,10 @@ render = function()
     }
 
     for _, row in ipairs(listNodes) do
-        table.insert(scrollChildren, row)
+        table.insert(nodes, row)
     end
 
-    table.insert(scrollChildren, ui.column({
+    table.insert(nodes, ui.column({
         fill = t.cardFillStrong,
         border = t.cardBorder,
         borderWidth = 1,
@@ -318,11 +465,37 @@ render = function()
         gap = 8,
     }, formChildren))
 
-    table.insert(scrollChildren, ui.label({
-        text = "Theme, Penalties & Alert Banners: Middle-click 'Status Window' on bar.",
-        fontSize = 10,
-        color = t.muted,
-    }))
+    return ui.column({ gap = 8 }, nodes)
+end
+
+render = function()
+    local state = Storage.load()
+    local t = Theme.get(state)
+
+    local tabRow = ui.row({ gap = 6 }, {
+        Theme.button(t, {
+            text = "GENERAL",
+            variant = (activeTab == "general") and "primary" or "default",
+            flexGrow = 1,
+            onClick = function()
+                activeTab = "general"
+                confirmReset = false
+                render()
+            end,
+        }),
+        Theme.button(t, {
+            text = "STATS",
+            variant = (activeTab == "stats") and "primary" or "default",
+            flexGrow = 1,
+            onClick = function()
+                activeTab = "stats"
+                confirmReset = false
+                render()
+            end,
+        }),
+    })
+
+    local body = (activeTab == "stats") and buildStatsTab(state, t) or buildGeneralTab(state, t)
 
     local framed = Theme.wrapFrame(t, {
         isPanel = true,
@@ -332,12 +505,11 @@ render = function()
         gap = 8,
     }, {
         ui.row({ justify = "space_between", align = "center" }, {
-            ui.label({ text = "[ SETTINGS ]", fontSize = 15, fontWeight = "bold", color = t.textBright }),
+            ui.label({ text = "[ SETTINGS ]", fontSize = 14, fontWeight = "bold", color = t.textBright }),
             ui.label({ text = "Status Window", fontSize = 11, color = t.muted }),
         }),
-        ui.scroll({ height = 468, flexGrow = 1 }, {
-            ui.column({ gap = 8 }, scrollChildren),
-        }),
+        tabRow,
+        ui.scroll({ height = 430, flexGrow = 1 }, { body }),
     })
 
     panel.render(framed)
@@ -353,9 +525,11 @@ function onOpen()
     playerNameMsg = ""
     playerNameSeq = playerNameSeq + 1
     statusMsg = ""
+    confirmReset = false
     render()
 end
 
 function onClose()
     clearEditor()
+    confirmReset = false
 end
